@@ -122,12 +122,12 @@ const REP_SHAPE = { crystal: "crystal", pearl: "pearl", flower: "flower", gold: 
 const REP_VARIANT = { crystal: "white", pearl: "pearl", flower: "pearl", gold: "gold" };
 
 const BRUSHES = [
-  { id: "thin",    name: "细笔", size: 7 },
-  { id: "mid",     name: "中笔", size: 13 },
-  { id: "thick",   name: "粗笔", size: 21 },
-  { id: "soft",    name: "软边", size: 16 },
-  { id: "glitter", name: "闪粉", size: 16 },
-  { id: "eraser",  name: "橡皮", size: 14 },
+  { id: "thin",    name: "细笔", size: 8 },
+  { id: "mid",     name: "中笔", size: 16 },
+  { id: "thick",   name: "粗笔", size: 27 },
+  { id: "soft",    name: "软边", size: 20 },
+  { id: "glitter", name: "闪粉", size: 20 },
+  { id: "eraser",  name: "橡皮", size: 18 },
 ];
 const BRUSH_MAP = Object.fromEntries(BRUSHES.map((b) => [b.id, b]));
 
@@ -1059,8 +1059,45 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 function show(id) {
   ["home", "play", "result"].forEach((s) => $("#" + s).classList.toggle("hidden", s !== id));
   state.screen = id;
+  const dock = $("#dock");
+  if (dock) dock.classList.toggle("hidden", id !== "play");
+  closeSheet();
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
 }
+
+/* ================= 底部工具条 + 工具面板 ================= */
+
+let sheetTab = "color";
+const sheetEl = $("#sheet"), sheetMask = $("#sheet-mask");
+
+function setSheetTab(tab) {
+  sheetTab = tab;
+  $$(".stab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  ["color", "brush", "decor"].forEach((t) => {
+    const p = $("#panel-" + t);
+    if (p) p.classList.toggle("hidden", t !== tab);
+  });
+}
+
+function openSheet(tab) {
+  if (state.screen !== "play") return;
+  setSheetTab(tab);
+  sheetEl.classList.remove("hidden");
+  sheetMask.classList.remove("hidden");
+}
+
+function closeSheet() {
+  if (sheetEl) sheetEl.classList.add("hidden");
+  if (sheetMask) sheetMask.classList.add("hidden");
+}
+
+$("#dock-color").onclick = () => openSheet("color");
+$("#dock-brush").onclick = () => openSheet("brush");
+$("#dock-decor").onclick = () => openSheet("decor");
+$("#sheet-done").onclick = closeSheet;
+sheetMask.onclick = closeSheet;
+$$(".stab").forEach((b) => (b.onclick = () => setSheetTab(b.dataset.tab)));
+$("#decor-off").onclick = () => { decorShape = null; syncTools(); closeSheet(); };
 
 /* ================= 渲染 ================= */
 
@@ -1106,8 +1143,8 @@ function renderRef() {
 function drawStrip(canvas, design, width) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cell = width / 5;
-  const nw = cell * 0.46, nh = nw * 1.62;
-  const h = nh + 30;
+  const nw = cell * 0.34, nh = nw * 1.56;
+  const h = nh + 20;
   canvas.style.width = width + "px";
   canvas.style.height = h + "px";
   canvas.width = Math.round(width * dpr);
@@ -1116,13 +1153,13 @@ function drawStrip(canvas, design, width) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, h);
   design.forEach((d, i) => {
-    const cx = cell * (i + 0.5), cy = 10 + nh / 2;
+    const cx = cell * (i + 0.5), cy = 6 + nh / 2;
     paintNail(ctx, cx, cy, nw, nh, d, i * 977 + 13);
     ctx.fillStyle = "#b3a69a";
-    ctx.font = '10px -apple-system,"PingFang SC",sans-serif';
+    ctx.font = '9px -apple-system,"PingFang SC",sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillText(FINGER_NAMES[i], cx, cy + nh / 2 + 8);
+    ctx.fillText(FINGER_NAMES[i], cx, cy + nh / 2 + 4);
   });
 }
 
@@ -1145,6 +1182,7 @@ function buildTools() {
       setBrush(b.id);
       if (b.id !== "glitter" && b.id !== "soft" && b.id !== "eraser") decorShape = null;
       syncTools();
+      closeSheet();
     };
     br.appendChild(el);
   });
@@ -1184,6 +1222,7 @@ function renderSwatches() {
       // 只有橡皮时选颜色才切回实色笔；软边 / 闪粉保留笔型
       if (brush.mode === "eraser") setBrush("mid");
       syncTools();
+      closeSheet();
     };
     cr.appendChild(b);
   });
@@ -1208,6 +1247,7 @@ function buildDecorUI() {
     el.onclick = () => {
       decorShape = decorShape === sh.id ? null : sh.id;
       syncTools();
+      closeSheet();
     };
     sr.appendChild(el);
   });
@@ -1220,7 +1260,7 @@ function buildDecorUI() {
     b.dataset.id = v.id;
     b.style.background = `linear-gradient(135deg, ${v.hex}, ${v.hex2})`;
     b.title = v.name;
-    b.onclick = () => { decorVariant = v.id; syncTools(); };
+    b.onclick = () => { decorVariant = v.id; syncTools(); closeSheet(); };
     vr.appendChild(b);
   });
 }
@@ -1251,6 +1291,8 @@ function syncTools() {
   });
   const cur = COLOR_MAP[brush.color];
   if ($("#color-name")) $("#color-name").textContent = "当前颜色：" + (cur ? cur.name : "");
+  const dd = $("#dock-dot");
+  if (dd) dd.style.background = cur ? cur.hex : "#ccc";
   $$("#brush-row .chip").forEach((el) => {
     const id = el.dataset.id;
     const on = id === "soft" || id === "glitter" || id === "eraser"
@@ -1266,10 +1308,10 @@ function syncTools() {
     $("#decor-name").textContent = shp ? `现在放：${shp.name} · ${vv.name}` : "现在放：不装饰";
   }
   $("#hint").textContent = decorShape
-    ? "点指甲上想放装饰的位置 —— 点一下放一个；再点一次形状键取消。"
+    ? "点指甲放装饰；再点一次形状键就取消。"
     : brush.mode === "eraser"
-      ? "擦掉涂出去的部分，直接在指甲上来回擦。"
-      : "直接用手指在指甲上涂。白色涂指尖是法式；软边笔晕开是渐变；闪粉笔撒细闪。";
+      ? "在指甲上来回擦。"
+      : "手指直接在指甲上涂；白色涂指尖就是法式。";
 }
 
 /* ================= 手指绘画 ================= */
@@ -1328,6 +1370,10 @@ function moveStroke(ev) {
 function endStroke() { live = null; }
 
 handCanvas.addEventListener("pointerdown", (ev) => {
+  const [x, y] = toImage(ev);
+  // 从手掌、空白处起手 = 正常滚页面；指甲上或贴边一点才开始涂
+  const near = NAILS.some((n) => localQ(n, x, y) < 2.0);
+  if (!near) return;
   ev.preventDefault();
   try { handCanvas.setPointerCapture(ev.pointerId); } catch (e) {}
   beginStroke(ev);
@@ -1643,3 +1689,6 @@ drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
 refreshHome();
 buildTools();
 syncTools();
+/* 直接打开 play / free 的入口（调试与分享用） */
+if (location.hash === "#play") startOrder();
+if (location.hash === "#free") startFree();
