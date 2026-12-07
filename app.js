@@ -1521,11 +1521,13 @@ function updateGuidance() {
   const dot = c.name.indexOf("·");
   const fam = dot >= 0 ? c.name.slice(0, dot) : c.name;
   const tag = dot >= 0 ? c.name.slice(dot + 1) : "";
-  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}`;
+  const needDecor = !g[idx].decorOk && t.decor !== "none";
+  const decorTag = needDecor ? ` · ${DECOR_NEED[t.decor]}${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}` : "";
+  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}${decorTag}`;
   const bits = [];
   if (!g[idx].colorOk) bits.push(colorPath(t.color).replace(/^颜色 → /, "颜色→").replace(/\s*→\s*/g, "→"));
   if (!g[idx].finishOk) bits.push(FINISH_HINT[t.finish]);
-  if (!g[idx].decorOk) bits.push(t.decor === "none" ? "别加装饰" : `再加 ${DECOR_NEED[t.decor]} ${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}`);
+  if (!g[idx].decorOk && t.decor === "none") bits.push("别加装饰");
   el.innerHTML = `${line1}<br>${bits.length ? bits.join("；") : "这一只可以了"}`;
   el.style.setProperty("--dot", c.hex);
 }
@@ -1685,6 +1687,17 @@ let handW = 340;
 function renderHand() {
   const wrap = $(".hand-wrap");
   handW = Math.min(400, Math.max(260, wrap.clientWidth));
+  // 矮屏（如 360×640）把手指收进工具条上方，别让甲根压在「交货」下面
+  const r = wrap.getBoundingClientRect();
+  const top = r.top + (window.scrollY || 0);
+  const dock = $("#dock");
+  const dockH = (dock ? dock.offsetHeight : 64) + 6;
+  const availH = window.innerHeight - top - dockH;
+  const wantH = handW * IMG_H / IMG_W;
+  if (availH > 180 && availH < wantH - 8) {
+    handW = Math.max(260, Math.floor(availH * IMG_W / IMG_H));
+  }
+  handW = Math.max(160, handW);
   drawPaintedHand($("#hand"), handW);
   const ctx = $("#hand").getContext("2d");
   if (ctx) {
@@ -1700,13 +1713,22 @@ function scheduleRender() {
   requestAnimationFrame(() => { rafPending = false; renderHand(); });
 }
 
+/* 结算对照两只手的宽度：按卡片实际宽度算，窄屏不横向溢出 */
+function resHandWidth() {
+  const card = $(".res-card");
+  const inner = card ? card.clientWidth - 32 : 0;
+  if (inner <= 0) return 170;
+  return Math.max(96, Math.min(170, Math.floor((inner - 10) / 2)));
+}
+
 function redrawAll() {
   if (state.screen === "play") {
     renderHand();
     if (state.order) renderRef();
   } else if (state.screen === "result" && state.order) {
-    drawPaintedHand($("#res-yours"), 170);
-    drawHand($("#res-target"), state.order.design, { width: 170 });
+    const rw = resHandWidth();
+    drawPaintedHand($("#res-yours"), rw);
+    drawHand($("#res-target"), state.order.design, { width: rw });
   } else if (state.screen === "home") {
     drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   }
@@ -2542,13 +2564,14 @@ function deliver() {
   });
   $("#res-detail").textContent = misses.length ? "对照一下：" + misses.join("　") : "";
 
-  drawPaintedHand($("#res-yours"), 170);
-  drawHand($("#res-target"), state.order.design, { width: 170 });
-
   $("#next").textContent = "下一位客人";
   state.level += 1;
   try { localStorage.setItem("nail_best", JSON.stringify({ total: state.total, level: state.level })); } catch (e) {}
   show("result");
+
+  const rw = resHandWidth();
+  drawPaintedHand($("#res-yours"), rw);
+  drawHand($("#res-target"), state.order.design, { width: rw });
 }
 
 /* ================= 保存图片 ================= */
@@ -2582,12 +2605,7 @@ window.addEventListener("load", () => {
 });
 
 window.addEventListener("resize", () => {
-  if (state.screen === "play") {
-    renderHand();
-    if (state.order) renderRef();
-  } else if (state.screen === "home") {
-    drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
-  }
+  redrawAll();
 });
 
 /* ================= 封面 ================= */

@@ -12,7 +12,10 @@
 <iframe id="game"></iframe>
 <script>
 const mode = new URLSearchParams(location.search).get("mode") || "guide";
+const qs = new URLSearchParams(location.search);
+const vw = parseInt(qs.get("w") || "390", 10), vh = parseInt(qs.get("h") || "844", 10);
 const f = document.getElementById("game");
+f.style.width = vw + "px"; f.style.height = vh + "px";
 const loaded = new Promise((r) => { f.onload = r; });
 f.src = "../index.html#play";
 
@@ -28,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 每次都是全新存档，避免引导/提示开关被上一次运行污染
   try { w.localStorage.clear(); } catch (e) {}
-  N.state.level = /^ombre/.test(mode) ? 2 : 0;
+  N.state.level = /^ombre/.test(mode) ? 2 : (mode === "order10" ? 9 : 0);
   w.setGuideStep(0);
   w.startOrder();
   await sleep(200);
@@ -123,7 +126,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const frozen = w.Date.now();
   w.Date.now = () => frozen;
   await sleep(500);
-  document.title = "SHOT " + mode + (window.__diag || "");
+  let meter = "";
+  if (qs.get("meter")) {
+    const d = w.document;
+    const r2 = (el) => { const b = el.getBoundingClientRect(); return b.left.toFixed(1) + "-" + b.right.toFixed(1) + "×" + b.height.toFixed(1); };
+    const btns = [...d.querySelectorAll("#dock .dock-btn")].filter(b => !b.classList.contains("hidden")).map(b => b.textContent.trim().slice(0, 1) + ":" + b.getBoundingClientRect().width.toFixed(1));
+    const hintEl = d.querySelector("#hint");
+    const resL = d.querySelector("#res-yours"), resR = d.querySelector("#res-target");
+    meter = " | dock " + btns.join(",") +
+      " | hint " + (hintEl ? hintEl.getBoundingClientRect().height.toFixed(1) : "-") +
+      " | scrollW " + d.documentElement.scrollWidth +
+      " | resL " + (resL ? r2(resL) : "-") + " resR " + (resR ? r2(resR) : "-") +
+      " | hand " + r2(d.querySelector("#hand"));
+  }
+  document.title = "SHOT " + mode + (window.__diag || "") + meter;
 })();
 </script>
 </body>
