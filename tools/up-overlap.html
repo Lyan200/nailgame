@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UP OVERLAP MEASURE</title>
+<style>
+  html,body{margin:0;font:12px/1.5 -apple-system,"PingFang SC",sans-serif;background:#fff;color:#222}
+  #out{white-space:pre-wrap;padding:10px}
+  .f{position:fixed;left:-9999px;top:0;border:0}
+</style>
+</head>
+<body>
+<pre id="out">RUNNING…</pre>
+<script>
+/* 实测升级标题卡（DOM）与门头绘制区（Canvas 实际像素）的重叠。
+   绘制区来源：
+   - 招牌/灯箱/铜牌：upSign 单独画在透明画布上，取 alpha 包围盒；
+   - L2 遮阳棚：upLayer(awning:true) 与 upLayer(awning:false) 做像素差，取差异包围盒。
+   再按当前帧的 (ox,oy,s) 与画布 CSS 变换，映射回视口坐标。 */
+
+const log = (s) => { document.getElementById("out").textContent += "\n" + s; };
+
+function waitLoad(f) {
+  return new Promise((res) => { if (f.contentWindow.__nail) return res(); f.addEventListener("load", () => res()); });
+}
+
+function bboxOf(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { width: w, height: h } = canvas;
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 4) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  return { x0: x0 / 2, y0: y0 / 2, x1: (x1 + 1) / 2, y1: (y1 + 1) / 2 }; // 2x 超采样
+}
+
+function diffBBox(a, b) {
+  const w = a.width, h = a.height;
+  const A = a.getContext("2d").getImageData(0, 0, w, h).data;
+  const B = b.getContext("2d").getImageData(0, 0, w, h).data;
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (Math.abs(A[i] - B[i]) > 3 || Math.abs(A[i + 1] - B[i + 1]) > 3 || Math.abs(A[i + 2] - B[i + 2]) > 3 || Math.abs(A[i + 3] - B[i + 3]) > 3) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  return { x0: x0 / 2, y0: y0 / 2, x1: (x1 + 1) / 2, y1: (y1 + 1) / 2 };
+}
+
+function newLayer(w, S) {
+  const c = document.createElement("canvas");
+  c.width = w * S; c.height = w * S;
+  const x = c.getContext("2d");
+  x.scale(S, S);
+  return c;
+}
+
+function rectInterArea(a, b) {
+  const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return w > 0 && h > 0 ? +(w * h).toFixed(2) : 0;
+}
+
+const OUT = [];
+const results = [];
+
+async function measureViewport(w, h, tier, T) {
+  const f = document.createElement("iframe");
+  f.className = "f"; f.width = w; f.height = h;
+  f.src = "../index.html";
+  document.body.appendChild(f);
+  const win = f.contentWindow;
+  await waitLoad(f);
+  const N = win.__nail;
+  const doc = f.contentDocument;
+
+  const q = [];
+  win.requestAnimationFrame = (cb) => { q.length = 0; q.push(cb); return 1; };
+  N.setUpgradeInstant(false);
+  N.playUpgrade(tier);
+  const st = N.getUpAnim();
+  if (!st) { return { viewport: w + "x" + h, tier, error: "no anim" }; }
+  q[0](st.start + T);
+
+  const cv = doc.querySelector("#upgrade-canvas");
+  const rc = cv.getBoundingClientRect();
+  const s = Math.min(w / 360, h / 440);
+  const ox = w / 2 - 160 * s, oy = h / 2 - 180 * s;
+  const mapX = (lx) => rc.left + (ox + lx * s) * rc.width / w;
+  const mapY = (ly) => rc.top + (oy + ly * s) * rc.height / h;
+  const toScreen = (r) => ({ x0: +mapX(r.x0).toFixed(2), y0: +mapY(r.y0).toFixed(2), x1: +mapX(r.x1).toFixed(2), y1: +mapY(r.y1).toFixed(2) });
+
+  // 招牌（含灯箱/铜牌）
+  const sc = newLayer(320, 2);
+  win.upSign(sc.getContext("2d"), tier, 99, 0);
+  const signL = bboxOf(sc);
+  // L2 遮阳棚
+  let awnL = null;
+  if (tier === 2) {
+    const A = newLayer(320, 2), B = newLayer(320, 2);
+    A.getContext("2d").drawImage(win.upLayer(tier, { sign: false, door: true, awning: true }, 2), 0, 0, 320, 360);
+    B.getContext("2d").drawImage(win.upLayer(tier, { sign: false, door: true, awning: false }, 2), 0, 0, 320, 360);
+    awnL = diffBBox(A, B);
+  }
+
+  const painted = { sign: toScreen(signL), awning: awnL ? toScreen(awnL) : null };
+  const el = (sel) => { const e = doc.querySelector(sel); const r = e.getBoundingClientRect(); return { x0: +r.left.toFixed(2), y0: +r.top.toFixed(2), x1: +r.right.toFixed(2), y1: +r.bottom.toFixed(2), op: +(+e.style.opacity || 0).toFixed(2) }; };
+  const card = {
+    tier: el("#up-tier"),
+    name: el("#up-name"),
+    sub: el("#up-sub"),
+    card: (() => { const r = doc.querySelector("#upgrade-card").getBoundingClientRect(); return { x0: +r.left.toFixed(2), y0: +r.top.toFixed(2), x1: +r.right.toFixed(2), y1: +r.bottom.toFixed(2) }; })(),
+  };
+
+  const overlaps = {};
+  ["sign", "awning"].forEach((k) => {
+    if (!painted[k]) return;
+    overlaps[k] = {
+      tier: rectInterArea(card.tier, painted[k]),
+      name: rectInterArea(card.name, painted[k]),
+      sub: rectInterArea(card.sub, painted[k]),
+      any: rectInterArea(card.card, painted[k]),
+    };
+  });
+
+  const out = {
+    viewport: w + "x" + h, tier, T,
+    canvasRect: { left: +rc.left.toFixed(2), top: +rc.top.toFixed(2), w: +rc.width.toFixed(2), h: +rc.height.toFixed(2) },
+    transform: cv.style.transform || "(none)",
+    opacity: cv.style.opacity || "(none)",
+    painted, card, overlaps,
+  };
+  results.push(out);
+  OUT.push(JSON.stringify(out));
+  log(JSON.stringify(out));
+  // 结束这次动画
+  q[0](st.start + 4600);
+  f.remove();
+  return out;
+}
+
+(async () => {
+  try {
+    for (const [w, h] of [[390, 844], [360, 780], [320, 568]]) {
+      for (const tier of [2, 3, 4]) {
+        await measureViewport(w, h, tier, 3600);
+      }
+      await measureViewport(w, h, 2, 3200); // 中间帧
+    }
+    window.__RESULT = results;
+    document.title = "DONE";
+  } catch (e) {
+    document.title = "ERR";
+    log("ERR " + (e && e.stack || e));
+    window.__RESULT = { error: String(e && e.stack || e) };
+  }
+})();
+</script>
+</body>
+</html>

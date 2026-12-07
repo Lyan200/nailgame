@@ -3723,6 +3723,7 @@ function playUpgrade(tier, onDone) {
   const skipEl = host.querySelector(".up-skip");
   if (skipEl) skipEl.style.opacity = 0;
   if (card) { card.style.opacity = 0; card.classList.remove("show"); }
+  cv.style.transform = ""; cv.style.opacity = "";
   ["#up-tier", "#up-name", "#up-sub"].forEach((sel) => { const el = $(sel); if (el) el.style.opacity = 0; });
   $("#up-tier").textContent = "第 " + tier + " 级";
   $("#up-name").textContent = info.name;
@@ -3738,6 +3739,7 @@ function playUpgrade(tier, onDone) {
     save.pendingUpgrade = 0;
     writeSave();
     upAnim = null;
+    cv.style.transform = ""; cv.style.opacity = "";
     host.classList.add("hidden");
     document.body.classList.remove("upgrading");
     const cb = state0.onDone;
@@ -3878,6 +3880,13 @@ function playUpgrade(tier, onDone) {
 
     /* 轻点跳过：800ms 后淡入（策划案 §5） */
     if (skipEl) skipEl.style.opacity = t >= UP_SKIP_AT ? "1" : "0";
+
+    /* 标题卡出现时场景整体让位：2900–3300 下移 10%、缩到 0.90、淡到 0.6，
+       让卡片落在干净奶油底上，不和招牌/灯箱/铜牌压字（§4 返工） */
+    const mw = Math.max(0, Math.min(1, (t - 2900) / 400));
+    const me = upEaseOutCubic(mw);
+    cv.style.transform = me > 0 ? "translateY(" + (10 * me).toFixed(3) + "%) scale(" + (1 - 0.1 * me).toFixed(4) + ")" : "";
+    cv.style.opacity = me > 0 ? (1 - 0.4 * me).toFixed(3) : "";
 
     /* 标题卡（DOM）：3100 起 */
     if (t >= 3100) {

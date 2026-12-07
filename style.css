@@ -275,9 +275,11 @@ body.upgrading{overflow:hidden}
 
 /* ---------- 升级动画覆盖层（§4） ---------- */
 .upgrade{position:fixed;inset:0;z-index:80;background:#f7f1ea;overflow:hidden}
-.upgrade canvas{position:absolute;inset:0;display:block}
+.upgrade canvas{position:absolute;inset:0;display:block;transform-origin:50% 50%}
 .up-veil{position:absolute;inset:0;background:#f7f1ea;opacity:0;pointer-events:none}
 .up-card{position:absolute;left:0;right:0;top:24%;text-align:center;opacity:0;pointer-events:none;padding:0 24px}
+/* 矮屏（≤620px，如 320×568）：让位后招牌仍会碰到副标题，按 §4 返工第 2 条把卡片提到 18% */
+@media (max-height:620px){.up-card{top:18%}}
 .up-tier{font-size:12px;letter-spacing:.3em;color:#7d5c3c;font-weight:600}
 .up-name{font-family:"Songti SC","Noto Serif SC",Georgia,serif;font-size:34px;font-weight:600;margin:10px 0 12px;color:#2b211b;letter-spacing:.06em}
 .up-sub{font-size:14px;color:#6b5f55;line-height:1.7}
