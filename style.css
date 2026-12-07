@@ -76,7 +76,9 @@ h1{
 }
 
 /* ---------- 手 ---------- */
-.hand-wrap{display:flex;justify-content:center;margin:2px 0 10px;position:relative}
+.hand-wrap{display:flex;justify-content:center;margin:2px 0 10px;position:relative;transform-origin:50% 0;transition:transform .18s ease-out}
+/* 面板盖住甲面时由 JS 量出位移/缩放（fitHandToSheet），这里只管过渡 */
+body.sheet-open .hand-wrap{will-change:transform}
 .hand-wrap canvas{touch-action:none;cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='30' viewBox='0 0 24 30'><rect x='10.2' y='0' width='3.6' height='11' rx='1.2' fill='%231c1815'/><rect x='9.6' y='10.4' width='4.8' height='3.2' rx='1' fill='%23c9a05e'/><path d='M6.5 13.6h11l-1.6 5.4a4 4 0 0 1-7.8 0z' fill='%23b0566a'/><circle cx='12' cy='22.6' r='2.6' fill='%23f7e9ea'/></svg>") 12 26, crosshair;user-select:none;-webkit-user-select:none}
 
 /* ---------- 选中部位 ---------- */
@@ -89,7 +91,9 @@ h1{
 .tchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 
 /* ---------- 工具 ---------- */
-.pick-hint{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 2px 6px;padding:6px 12px;border-radius:10px;background:var(--rose-soft);font-size:13px;font-weight:500;color:var(--rose);line-height:1.35}
+.pick-hint{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 2px 6px;padding:6px 12px;border-radius:10px;background:var(--rose-soft);font-size:13px;font-weight:500;color:var(--rose);line-height:1.35;transition:opacity .18s ease}
+/* 面板打开时手上移，指尖会压住这行字；面板里已有同样的「下一步」，先隐掉 */
+body.sheet-open .pick-hint{opacity:0}
 .pick-hint::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dot,#b0566a);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
 .tools{margin-top:2px}
 .tool-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #f2ebe3}

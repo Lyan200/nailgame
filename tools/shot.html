@@ -14,7 +14,7 @@
 const mode = new URLSearchParams(location.search).get("mode") || "live";
 const f = document.getElementById("game");
 const loaded = new Promise((r) => { f.onload = r; });
-f.src = "../index.html#play";
+f.src = "../index.html?t=" + Date.now() + "#play";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -96,6 +96,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(300);
     N.deliver();
     await sleep(300);
+  } else if (mode === "color") {
+    w.document.querySelector("#dock-color").click();
+    await sleep(400);
+  } else if (mode === "ghost") {
+    // 提示 tab + 选中一行：看手上 0.72 的成品虚影
+    w.document.querySelector("#dock-color").click();
+    await sleep(150);
+    w.document.querySelector('.stab[data-tab="hint"]').click();
+    await sleep(250);
+    const row = w.document.querySelector("#hint-rows .hint-row");
+    if (row) row.click();
+    await sleep(400);
   } else if (mode === "hint") {
     w.document.querySelector("#dock-color").click();
     await sleep(200);

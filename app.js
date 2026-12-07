@@ -1330,11 +1330,58 @@ function openSheet(tab) {
     if (sw) sw.classList.add("guide");
   }
   if (tab === "hint") renderHintPanel();
+  fitHandToSheet();
+}
+
+// 面板高度按内容变：只有真的盖住甲面时才把手上移缩小（配色/笔等矮面板不动手）
+// 位移和缩放按实测几何算，订单卡变高、换机型都不用改数字
+function fitHandToSheet() {
+  const cv = $("#hand"), wrap = $(".hand-wrap");
+  if (!wrap) return;
+  // 量的时候关掉过渡、清掉上一次的行内位移，免得读到动画中间的值
+  const saved = wrap.style.transition;
+  wrap.style.transition = "none";
+  wrap.style.transform = "";
+  document.body.classList.remove("sheet-open");
+  let tf = "";
+  if (cv && sheetEl && !sheetEl.classList.contains("hidden")) {
+    // 用 offsetHeight 算面板顶边：避开入场动画的 translate
+    const sheetTop = window.innerHeight - sheetEl.offsetHeight;
+    const cr = cv.getBoundingClientRect();
+    let minY = Infinity, maxY = 0;
+    NAILS.forEach((n) => {
+      const c = Math.cos(n.rot), s = Math.sin(n.rot), hw = n.w / 2, hh = n.h / 2;
+      [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]].forEach(([lx, ly]) => {
+        const y = n.cy + lx * s + ly * c;
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      });
+    });
+    const top = cr.top + (minY / IMG_H) * cr.height;
+    const bot = cr.top + (maxY / IMG_H) * cr.height;
+    if (bot > sheetTop - 8) {
+      // 上界取订单卡下沿，下界取面板顶边；甲面整段缩进这条带里
+      const card = $("#order-card");
+      const availTop = Math.max(0, (card ? card.getBoundingClientRect().bottom : 0) + 8);
+      const availBot = sheetTop - 8;
+      const s = Math.max(0.5, Math.min(1, (availBot - availTop) / (bot - top)));
+      const t = availTop - cr.top - (top - cr.top) * s;
+      tf = `translateY(${t.toFixed(1)}px) scale(${s.toFixed(3)})`;
+    }
+  }
+  wrap.style.transition = saved;
+  if (tf) {
+    wrap.style.transform = tf;
+    document.body.classList.add("sheet-open");
+  }
 }
 
 function closeSheet() {
   if (sheetEl) sheetEl.classList.add("hidden");
   if (sheetMask) sheetMask.classList.add("hidden");
+  document.body.classList.remove("sheet-open");
+  const wrap = $(".hand-wrap");
+  if (wrap) wrap.style.transform = "";
 }
 
 $("#dock-color").onclick = () => openSheet("color");
@@ -1362,6 +1409,7 @@ $$(".stab").forEach((b) => (b.onclick = () => {
   setSheetTab(b.dataset.tab);
   // 切到「提示」时面板要现算一遍，不然只切 tab 会是空白
   if (b.dataset.tab === "hint") renderHintPanel();
+  fitHandToSheet();
 }));
 $("#decor-off").onclick = () => { decorShape = null; syncTools(); closeSheet(); };
 
@@ -1619,7 +1667,7 @@ function drawTargetGhost(ctx, d) {
   o.drawImage(MASK_IMG, ox, oy, size, size, ox, oy, size, size);
   o.globalCompositeOperation = "source-over";
   ctx.save();
-  ctx.globalAlpha = 0.55;
+  ctx.globalAlpha = 0.72;
   ctx.drawImage(scratch, ox, oy, size, size, ox, oy, size, size);
   ctx.restore();
 }
