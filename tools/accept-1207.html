@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ACCEPT RUNNING</title>
+<style>
+  html,body{margin:0;font:12px/1.5 -apple-system,"PingFang SC",sans-serif;background:#fff;color:#222}
+  #out{white-space:pre-wrap;padding:10px}
+  .f{position:fixed;left:-9999px;top:0;border:0}
+</style>
+</head>
+<body>
+<pre id="out">RUNNING…</pre>
+<iframe id="g390" class="f" width="390" height="844" src="../index.html#play"></iframe>
+<iframe id="g320" class="f" width="320" height="568" src="../index.html#play"></iframe>
+<script>
+const out = [], fail = [];
+function log(s){ out.push(s); }
+function ok(name, cond, detail){
+  log((cond ? "PASS  " : "FAIL  ") + name + (detail === undefined ? "" : "  " + JSON.stringify(detail)));
+  if (!cond) fail.push(name);
+}
+function flush(){
+  document.getElementById("out").textContent =
+    out.join("\n") + "\n\n" + (fail.length ? "FAILED: " + fail.join(", ") : "ALL PASS") + "\n";
+  document.title = fail.length ? "FAIL" : "DONE";
+}
+function waitLoad(f){
+  return new Promise((res) => { if (f.contentWindow.__nail) return res(); f.addEventListener("load", () => res()); });
+}
+function waitFor(fn, ms){
+  return new Promise((res, rej) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      let v = false; try { v = fn(); } catch (e) {}
+      if (v) { clearInterval(iv); res(v); }
+      else if (Date.now() - t0 > ms) { clearInterval(iv); rej(new Error("timeout")); }
+    }, 60);
+  });
+}
+const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+function lum(hex){
+  const h = hex.replace("#", "");
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+function ratio(a, b){
+  const la = lum(a), lb = lum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+(async () => {
+  const f390 = document.getElementById("g390");
+  const f320 = document.getElementById("g320");
+  try {
+    await waitLoad(f390);
+    const w = f390.contentWindow;
+    await waitFor(() => w.__nail && w.__nail.diagnose()[0].total > 0, 10000);
+    const N = w.__nail;
+    const D = (s) => w.document.querySelector(s);
+    log("引擎就绪 · 采样 " + N.diagnose()[0].total + "/只");
+
+    function fill(id, sel) {
+      N.clearArt();
+      N.NAILS.forEach((n, i) => {
+        if (sel && !sel.includes(i)) return;
+        const c = N.actx;
+        c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+        c.globalAlpha = 1;
+        c.fillStyle = N.COLOR_MAP[id].hex;
+        c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+        c.restore();
+      });
+    }
+    function paintPerDesign(design) {
+      N.clearArt();
+      N.NAILS.forEach((n, i) => {
+        const c = N.actx;
+        c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+        c.fillStyle = N.COLOR_MAP[design[i].color].hex;
+        c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+        c.restore();
+      });
+    }
+
+    /* ===== 1. 精确色 15/15 + 双击交货只结算一次 ===== */
+    w.localStorage.clear();
+    N.state.level = 0; w.startOrder();
+    const d1 = N.state.order.design;
+    paintPerDesign(d1);
+    const g1 = N.diagnose();
+    const pts1 = g1.reduce((a, x) => a + x.pts, 0);
+    const totalBefore = N.state.total, lvBefore = N.state.level;
+    // 同一事件循环连点两次「交货」，再直调一次
+    D("#deliver").click();
+    D("#deliver").click();
+    N.deliver();
+    const moneyDelta = N.state.total - totalBefore, lvDelta = N.state.level - lvBefore;
+    const kicker = D("#res-kicker").textContent, stars = D("#stars").textContent, money = D("#res-money").textContent;
+    log("\n[1] 精确色 " + d1[0].color + " × 5（纯色无装饰）");
+    log("  " + kicker + " · " + money + " · " + stars);
+    ok("1 精确色 15/15", pts1 === 15, pts1);
+    ok("1 结算一次：金额 +120", moneyDelta === 120, moneyDelta);
+    ok("1 结算一次：单号 +1", lvDelta === 1, lvDelta);
+    ok("1 结果页 15/15 · ¥120 · 3 星", /15\/15/.test(kicker) && /120/.test(money) && /★★★/.test(stars), kicker + " " + money + " " + stars);
+
+    /* ===== 2. 错色 10/15 ===== */
+    N.state.level = 0; w.startOrder();
+    const d2 = N.state.order.design;
+    const cid = d2[0].color, fam = cid.replace(/\d+$/, ""), n = parseInt(cid.replace(/^[a-z]+/, ""), 10);
+    const off = fam + (n < 4 ? n + 1 : n - 1);
+    fill(off);
+    const g2 = N.diagnose();
+    const pts2 = g2.reduce((a, x) => a + x.pts, 0);
+    D("#deliver").click();
+    const k2 = D("#res-kicker").textContent, m2 = D("#res-money").textContent, s2 = D("#stars").textContent;
+    const det2 = D("#res-detail").textContent;
+    log("\n[2] 要 " + cid + "，五只涂成相邻一阶 " + off);
+    log("  " + k2 + " · " + m2 + " · " + s2);
+    log("  对照：" + det2);
+    ok("2 错色 10/15", pts2 === 10, pts2);
+    ok("2 结果页 10/15 · ¥40 · 1 星", /10\/15/.test(k2) && /40/.test(m2) && /★☆☆/.test(s2), k2 + " " + m2 + " " + s2);
+    ok("2 对照写明涂成什么", /颜色涂成/.test(det2) && /她要/.test(det2), det2);
+
+    /* ===== 3. 提示写出「现在涂成了X」 ===== */
+    N.state.level = 0; w.startOrder();
+    const d3 = N.state.order.design;
+    const want3 = d3[0].color;
+    fill("ink", [2]);           // 只把中指涂成墨黑
+    w.refreshHints();
+    const h3 = D("#hint").textContent;
+    log("\n[3] 订单要 " + want3 + "；只把中指涂成墨黑");
+    log("  提示条：" + h3);
+    ok("3 首次未涂时装也报出他指涂错", /现在涂成了/.test(h3) && /墨黑/.test(h3), h3);
+    ok("3 用中文色名，不出现 id", !/ink/.test(h3), h3);
+
+    // 把第一只（拇指）也涂错，看行内是否写「（现在涂成了 墨黑）」
+    fill("ink", [0, 2]);
+    w.refreshHints();
+    const h3b = D("#hint").textContent;
+    log("  拇指也涂墨黑后：" + h3b);
+    ok("3 本只涂错时行内写出当前色", /拇指.*（现在涂成了 墨黑）/.test(h3b), h3b);
+
+    /* ===== 4. 提示面板逐只 ✓✗ ===== */
+    N.state.level = 0; w.startOrder();
+    const d4 = N.state.order.design;
+    // 拇指涂对、中指涂墨黑、其余不涂
+    fill(d4[0].color, [0]);
+    const c4 = N.actx, n4 = N.NAILS[2];
+    c4.save(); c4.translate(n4.cx, n4.cy); c4.rotate(n4.rot);
+    c4.fillStyle = N.COLOR_MAP.ink.hex; c4.fillRect(-n4.w / 2, -n4.h / 2, n4.w, n4.h);
+    c4.restore();
+    D("#dock-hint").click();
+    w.refreshHints();
+    const rows = Array.from(w.document.querySelectorAll("#hint-rows .hint-row"));
+    const ys = w.document.querySelectorAll("#hint-rows .hr.y").length;
+    const ns = w.document.querySelectorAll("#hint-rows .hr.n").length;
+    const rowTxt = rows.map((r) => r.textContent.replace(/\s+/g, " ").trim());
+    log("\n[4] 提示面板：拇指涂对、中指墨黑、其余空");
+    rowTxt.forEach((t) => log("  " + t));
+    ok("4 逐只五行", rows.length === 5, rows.length);
+    ok("4 每只三判 15 枚徽记", ys + ns === 15, { y: ys, n: ns });
+    const rowThumb = rowTxt.find((t) => t.includes("拇指")) || "";
+    const rowMid = rowTxt.find((t) => t.includes("中指")) || "";
+    ok("4 拇指颜色 ✓ / 中指颜色 ✗",
+      /颜色 · .+ ✓/.test(rowThumb) && /颜色 · .+ ✗/.test(rowMid), [rowThumb, rowMid]);
+    D("#sheet-done").click();
+
+    /* ===== 5. 底部按键命中区 ===== */
+    function dock(win, doc){
+      return Array.from(doc.querySelectorAll("#dock .dock-btn"))
+        .filter((b) => !b.classList.contains("hidden"))
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return { id: b.id, w: Math.round(r.width), h: Math.round(r.height) };
+        });
+    }
+    const dk390 = dock(w, w.document);
+    log("\n[5] 390 宽 dock：" + dk390.map((x) => x.id + " " + x.w + "×" + x.h).join("  "));
+    ok("5 390 每个键 ≥44×44", dk390.every((x) => x.w >= 44 && x.h >= 44), dk390);
+
+    await waitLoad(f320);
+    const w2 = f320.contentWindow;
+    await waitFor(() => w2.__nail && w2.__nail.diagnose()[0].total > 0, 10000);
+    w2.localStorage.clear(); w2.__nail.state.level = 0; w2.startOrder();
+    const dk320 = dock(w2, w2.document);
+    log("[5] 320 宽 dock：" + dk320.map((x) => x.id + " " + x.w + "×" + x.h).join("  "));
+    ok("5 320 每个键高 ≥44", dk320.every((x) => x.h >= 44), dk320);
+
+    /* ===== 6. 小字对比度 ===== */
+    const bgs = { card: "#fffdfa", paper: "#fbf7f3", hintChip: "#f7f0ea", idxChip: "#f3ece5" };
+    const checks = [["#6f6255", ["card", "paper"]], ["#6b5f55", ["card", "paper", "hintChip", "idxChip"]]];
+    let worst = 99, worstTxt = "";
+    checks.forEach(([fg, keys]) => keys.forEach((k) => {
+      const r = ratio(fg, bgs[k]);
+      if (r < worst) { worst = r; worstTxt = fg + " on " + k; }
+      log("  " + fg + " on " + bgs[k] + " = " + r.toFixed(2) + ":1");
+    }));
+    log("\n[6] 小字对比度（新色）最差 " + worst.toFixed(2) + ":1 @ " + worstTxt);
+    ok("6 三处小字 ≥4.5:1", worst >= 4.5, worst.toFixed(2));
+
+    flush();
+  } catch (e) {
+    out.push("ERROR " + (e && e.stack || e));
+    fail.push("exception");
+    flush();
+  }
+})();
+</script>
+</body>
+</html>

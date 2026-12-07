@@ -1523,12 +1523,31 @@ function updateGuidance() {
   const tag = dot >= 0 ? c.name.slice(dot + 1) : "";
   const needDecor = !g[idx].decorOk && t.decor !== "none";
   const decorTag = needDecor ? ` · ${DECOR_NEED[t.decor]}${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}` : "";
-  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}${decorTag}`;
+  // 已经涂上色、但涂的不是要的那支：把「现在涂成了什么」用客人看的中文色名说出来
+  const paintedWrong = (gg, i) => {
+    if (!gg || gg.pts >= 3 || !gg.dom) return "";
+    if (gg.dom === state.order.design[i].color) return "";
+    const nm = (COLOR_MAP[gg.dom] || {}).name || "";
+    if (!nm) return "";
+    return gg.covered / Math.max(1, gg.total) >= 0.40 ? nm : "";
+  };
+  const selfWrong = paintedWrong(g[idx], idx);
+  const otherWrong = [];
+  g.forEach((gg, i) => {
+    if (i === idx) return;
+    const nm = paintedWrong(gg, i);
+    if (nm) otherWrong.push(`${FINGER_NAMES[i]}现在涂成了${nm}`);
+  });
+  const nowTag = selfWrong ? `<span class="nw">（现在涂成了 ${selfWrong}）</span>` : "";
+  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}${nowTag}${decorTag}`;
   const bits = [];
   if (!g[idx].colorOk) bits.push(colorPath(t.color).replace(/^颜色 → /, "颜色→").replace(/\s*→\s*/g, "→"));
   if (!g[idx].finishOk) bits.push(FINISH_HINT[t.finish]);
   if (!g[idx].decorOk && t.decor === "none") bits.push("别加装饰");
-  el.innerHTML = `${line1}<br>${bits.length ? bits.join("；") : "这一只可以了"}`;
+  let line2 = bits.length ? bits.join("；") : "这一只可以了";
+  if (otherWrong.length === 1) line2 += `；<span class="nw">另外 ${otherWrong[0]}</span>`;
+  else if (otherWrong.length) line2 += `；另外 ${otherWrong.join("，")}`;
+  el.innerHTML = `<span class="hb">${line1}<br>${line2}</span>`;
   el.style.setProperty("--dot", c.hex);
 }
 
@@ -1771,7 +1790,7 @@ function drawStrip(canvas, design, width) {
   design.forEach((d, i) => {
     const cx = cell * (i + 0.5), cy = 6 + nh / 2;
     paintNail(ctx, cx, cy, nw, nh, d, i * 977 + 13);
-    ctx.fillStyle = "#b3a69a";
+    ctx.fillStyle = "#6f6255";
     ctx.font = '9px -apple-system,"PingFang SC",sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -2313,6 +2332,7 @@ function describe(design) {
 
 function startOrder() {
   state.free = false;
+  deliverLock = false;
   state.order = makeOrder(state.level);
   clearArt();
   decorShape = null;
@@ -2349,6 +2369,7 @@ function startOrder() {
 
 function startFree() {
   state.free = true;
+  deliverLock = false;
   state.order = null;
   clearArt();
   decorShape = null;
@@ -2539,7 +2560,11 @@ function score() {
   return diagnose().reduce((a, g) => a + g.pts, 0);
 }
 
+/* 交货幂等锁：连点两下只结算一次，下一单开始时才解开 */
+let deliverLock = false;
 function deliver() {
+  if (deliverLock || state.screen !== "play" || !state.order) return;
+  deliverLock = true;
   const diag = diagnose();
   const pts = diag.reduce((a, g) => a + g.pts, 0);
   const stars = pts >= 15 ? 3 : pts >= 11 ? 2 : pts >= 6 ? 1 : 0;

@@ -2,7 +2,7 @@
   --paper:#fbf7f3;
   --card:#fffdfa;
   --ink:#1c1815;
-  --muted:#8a7d72;
+  --muted:#6b5f55;
   --line:#ece2d8;
   --rose:#b0566a;
   --rose-soft:#f7e9ea;
@@ -34,7 +34,7 @@ h1{
 .home-hand{display:flex;justify-content:center;margin:14px 0 6px}
 .home-hand canvas{max-width:300px}
 .home-actions{display:flex;flex-direction:column;gap:10px;margin-top:18px}
-.home-foot{margin-top:18px;text-align:center;font-size:12px;color:#a89b8f}
+.home-foot{margin-top:18px;text-align:center;font-size:12px;color:#6b5f55}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px}
 
@@ -61,14 +61,14 @@ h1{
 .avatar{width:38px;height:38px;border-radius:50%;flex:none}
 .cust-txt{display:flex;align-items:baseline;gap:6px}
 .cust-txt b{font-size:15px}
-.cust-sub{font-size:11px;color:#b3a69a}
+.cust-sub{font-size:11px;color:#6f6255}
 .order-text{
   margin:9px 0 12px;font-size:14.5px;line-height:1.7;color:#3d352e;
   font-family:"Songti SC","Noto Serif SC",Georgia,serif;
 }
 .ref-wrap{position:relative;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 #ref{display:block}
-.ref-label{font-size:11px;color:#b3a69a;letter-spacing:.06em}
+.ref-label{font-size:11px;color:#6f6255;letter-spacing:.06em}
 
 .free-banner{
   text-align:center;font-size:12.5px;color:var(--rose);background:var(--rose-soft);
@@ -95,13 +95,15 @@ body.sheet-open .hand-wrap{will-change:transform}
 /* 面板打开时手上移，指尖会压住这行字；面板里已有同样的「下一步」，先隐掉 */
 body.sheet-open .pick-hint{opacity:0}
 .pick-hint::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dot,#b0566a);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.pick-hint .hb{flex:1;min-width:0}
+.pick-hint .nw{white-space:nowrap}
 .tools{margin-top:2px}
 .tool-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #f2ebe3}
 .tool-row:first-child{border-top:0}
 .tool-row.col{flex-direction:column;gap:0;align-items:stretch}
 .tool-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.tool-cur{font-size:11px;color:#a89b8f}
-.tool-label{flex:none;width:32px;font-size:11.5px;color:#a89b8f;padding-top:9px;letter-spacing:.1em}
+.tool-cur{font-size:11px;color:#6b5f55}
+.tool-label{flex:none;width:32px;font-size:11.5px;color:#6b5f55;padding-top:9px;letter-spacing:.1em}
 .tool-row.col .tool-label{padding-top:2px;width:auto}
 .swatches{display:grid;grid-template-columns:repeat(auto-fill,30px);gap:8px;padding-top:8px}
 .fam-row{display:flex;gap:6px;overflow-x:auto;padding-top:7px;scrollbar-width:none}
@@ -145,7 +147,7 @@ body.sheet-open .pick-hint{opacity:0}
 .res-cols{display:flex;gap:10px;justify-content:center}
 .res-cols>div{display:flex;flex-direction:column;align-items:center;gap:8px;flex:1 1 0;min-width:0;max-width:170px}
 .res-cols canvas{border-radius:14px;background:#f6efe8;max-width:100%;height:auto}
-.res-cap{font-size:11.5px;color:#b3a69a}
+.res-cap{font-size:11.5px;color:#6f6255}
 .res-note{font-size:13.5px;color:#5d534a;line-height:1.75;margin:14px 2px 2px;text-align:center}
 .res-detail{font-size:12px;color:#a9574a;text-align:center;margin:7px 2px 0;line-height:1.7}
 
@@ -154,7 +156,7 @@ body.sheet-open .pick-hint{opacity:0}
 .hint-target{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 2px}
 .hint-color{display:flex;align-items:center;gap:6px;background:#f7f0ea;border-radius:10px;padding:5px 9px;font-size:12px;color:#5d534a}
 .hint-color i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);flex:none}
-.hint-color em{font-style:normal;font-size:10.5px;color:#a89b8f}
+.hint-color em{font-style:normal;font-size:10.5px;color:#6b5f55}
 .hint-rows{display:flex;flex-direction:column;gap:4px;padding:2px 0 0}
 .hint-row{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:7px 10px;font-family:inherit;cursor:pointer;width:100%}
 .hint-row.done{background:#f3f8f3;border-color:#dbe8db}
@@ -180,6 +182,7 @@ body.sheet-open .pick-hint{opacity:0}
   flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   border:1px solid var(--line);background:#fff;border-radius:13px;padding:6px 2px 5px;
   font-size:11px;color:#4a4038;font-family:inherit;cursor:pointer;line-height:1.1;
+  min-height:44px;
 }
 .dock-btn:active{background:#f5ede7}
 .dock-btn.small{flex:1;padding:11px 0}
@@ -227,10 +230,11 @@ body.sheet-open .pick-hint{opacity:0}
 
 @media (max-width:340px){#undo,#clear{font-size:0;padding:11px 0}#undo::after{content:"撤";font-size:11px}#clear::after{content:"重";font-size:11px}}
 @media (max-width:380px){.dock{gap:4px;padding-left:8px;padding-right:8px}}
+@media (min-width:360px){.dock-btn{min-width:44px}}
 
 /* ---------- v1 收尾：客人台词 / 提示分层 / 首单引导 ---------- */
 .cust-line{
-  margin:8px 1px 0;font-size:12.5px;line-height:1.6;color:#8a7d72;
+  margin:8px 1px 0;font-size:12.5px;line-height:1.6;color:var(--muted);
   font-family:"Songti SC","Noto Serif SC",Georgia,serif;
 }
 .cust-line:empty{display:none}
@@ -238,7 +242,7 @@ body.sheet-open .pick-hint{opacity:0}
 .hint-row b{display:flex;align-items:center;gap:4px}
 .hint-row .idx{
   font-style:normal;flex:none;display:inline-flex;align-items:center;justify-content:center;
-  width:15px;height:15px;border-radius:50%;background:#f3ece5;color:#a89b8f;font-size:9.5px;
+  width:15px;height:15px;border-radius:50%;background:#f3ece5;color:#6b5f55;font-size:9.5px;
 }
 .hint-row.done .idx{background:#dfeadf;color:#4c7a44}
 /* 「交货」键在五只都做好后轻微脉冲 */
