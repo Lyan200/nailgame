@@ -60,16 +60,7 @@
       <canvas id="hand"></canvas>
     </div>
 
-    <div class="target-bar" id="target-bar">
-      <button class="tchip on" data-t="-1">整只手</button>
-      <button class="tchip" data-t="0">拇指</button>
-      <button class="tchip" data-t="1">食指</button>
-      <button class="tchip" data-t="2">中指</button>
-      <button class="tchip" data-t="3">无名指</button>
-      <button class="tchip" data-t="4">小指</button>
-    </div>
-
-    <p class="pick-hint">点手上的指甲，或用上面一排选择 —— 能整只涂，也能只涂一只。</p>
+    <p class="pick-hint" id="hint">直接用手指在指甲上涂。</p>
 
     <div class="tools">
       <div class="tool-row">
@@ -77,12 +68,16 @@
         <div id="color-row" class="swatches"></div>
       </div>
       <div class="tool-row">
-        <span class="tool-label">样式</span>
-        <div id="finish-row" class="chips"></div>
+        <span class="tool-label">笔</span>
+        <div id="brush-row" class="chips"></div>
       </div>
       <div class="tool-row">
         <span class="tool-label">装饰</span>
         <div id="decor-row" class="chips"></div>
+      </div>
+      <div class="tool-row actions-row">
+        <button id="undo" class="ghost mini">撤销一步</button>
+        <button id="clear" class="ghost mini">全部重来</button>
       </div>
     </div>
 
