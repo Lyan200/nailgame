@@ -4,24 +4,66 @@
 
 /* ================= 数据 ================= */
 
-const COLORS = [
-  { id: "nude",    name: "裸粉", hex: "#e6bdb4", lv: 0 },
-  { id: "milk",    name: "奶白", hex: "#f2e7dc", lv: 0 },
-  { id: "rose",    name: "豆沙", hex: "#b97f74", lv: 0 },
-  { id: "caramel", name: "焦糖", hex: "#b06f4e", lv: 1 },
-  { id: "wine",    name: "酒红", hex: "#6d2233", lv: 1 },
-  { id: "sage",    name: "抹茶", hex: "#8b9a72", lv: 2 },
-  { id: "blue",    name: "雾蓝", hex: "#7d90a6", lv: 2 },
-  { id: "taro",    name: "香芋", hex: "#a89ac3", lv: 3 },
-  { id: "ink",     name: "墨黑", hex: "#2e2c33", lv: 3 },
-  { id: "silver",  name: "亮银", hex: "#c7ccd4", lv: 4 },
-  { id: "ivory",   name: "象牙白", hex: "#fdf7ef", lv: -1 }, // 只在手上用：法式白边、渐变提亮
+/* 指甲油色板：13 个色系 × 8 个深浅 + 5 个特殊色 = 109 种 */
+const FAMILIES = [
+  { key: "nude",     name: "裸色", h: 22,  s: 0.34 },
+  { key: "peach",    name: "蜜桃", h: 16,  s: 0.52 },
+  { key: "coral",    name: "珊瑚", h: 6,   s: 0.58 },
+  { key: "red",      name: "正红", h: 352, s: 0.66 },
+  { key: "rose",     name: "玫瑰", h: 338, s: 0.50 },
+  { key: "berry",    name: "莓紫", h: 316, s: 0.44 },
+  { key: "taro",     name: "香芋", h: 268, s: 0.40 },
+  { key: "blue",     name: "雾蓝", h: 214, s: 0.42 },
+  { key: "mint",     name: "薄荷", h: 168, s: 0.36 },
+  { key: "matcha",   name: "抹茶", h: 100, s: 0.36 },
+  { key: "caramel",  name: "焦糖", h: 32,  s: 0.46 },
+  { key: "champagne",name: "香槟", h: 48,  s: 0.50 },
+  { key: "graphite", name: "石墨", h: 250, s: 0.08 },
 ];
-const COLOR_MAP = Object.fromEntries(COLORS.map((c) => [c.id, c]));
-const PAL = COLORS.map((c) => {
-  const { r, g, b } = hexToRgb(c.hex);
-  return { id: c.id, r, g, b };
+const SHADE_TAGS = ["雪", "雾", "柔", "中", "婉", "浓", "深", "夜"];
+const SHADE_L = [0.86, 0.79, 0.71, 0.62, 0.53, 0.44, 0.34, 0.25];
+const SHADE_S = [1.60, 1.40, 1.20, 1.05, 1.00, 1.00, 1.00, 0.92];
+
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s = Math.min(1, Math.max(0, s));
+  l = Math.min(1, Math.max(0, l));
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  const to = (v) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+  return "#" + to(r) + to(g) + to(b);
+}
+
+const COLORS = [];
+FAMILIES.forEach((f) => {
+  SHADE_TAGS.forEach((tag, i) => {
+    COLORS.push({
+      id: `${f.key}${i + 1}`,
+      name: `${f.name}·${tag}`,
+      hex: hslToHex(f.h, f.s * SHADE_S[i], SHADE_L[i]),
+      fam: f.key,
+      lv: Math.min(4, Math.floor(i * 0.75)),
+    });
+  });
 });
+const SPECIALS = [
+  { id: "ivory",    name: "象牙白", hex: "#fdf7ef", fam: "special", lv: -1 }, // 法式白边用
+  { id: "silver",   name: "亮银",   hex: "#cdd2da", fam: "special", lv: 3 },
+  { id: "ink",      name: "墨黑",   hex: "#2b2830", fam: "special", lv: 3 },
+  { id: "goldmetal",name: "金",     hex: "#d9b06a", fam: "special", lv: 3 },
+  { id: "rosegold", name: "玫瑰金", hex: "#d9a68f", fam: "special", lv: 3 },
+];
+SPECIALS.forEach((c) => COLORS.push(c));
+
+const COLOR_MAP = Object.fromEntries(COLORS.map((c) => [c.id, c]));
 
 const FINISHES = [
   { id: "solid",   name: "纯色" },
@@ -30,15 +72,54 @@ const FINISHES = [
   { id: "glitter", name: "细闪" },
 ];
 
-const DECORS = [
-  { id: "none",    name: "无" },
-  { id: "crystal", name: "水钻" },
-  { id: "pearl",   name: "珍珠" },
-  { id: "flower",  name: "小花" },
-  { id: "gold",    name: "金箔" },
+/* 装饰：21 种形状 × 11 种材质 = 231 种 */
+const SHAPES = [
+  { id: "crystal",  name: "水钻",   fam: "crystal" },
+  { id: "diamond",  name: "菱形",   fam: "crystal" },
+  { id: "square",   name: "方糖",   fam: "crystal" },
+  { id: "triangle", name: "三角",   fam: "crystal" },
+  { id: "ring",     name: "圆环",   fam: "crystal" },
+  { id: "snow",     name: "雪花",   fam: "crystal" },
+  { id: "pearl",    name: "珍珠",   fam: "pearl" },
+  { id: "dot",      name: "圆点",   fam: "pearl" },
+  { id: "moon",     name: "月牙",   fam: "pearl" },
+  { id: "drop",     name: "水滴",   fam: "pearl" },
+  { id: "shell",    name: "贝壳",   fam: "pearl" },
+  { id: "flower",   name: "小花",   fam: "flower" },
+  { id: "leaf",     name: "叶子",   fam: "flower" },
+  { id: "clover",   name: "四叶草", fam: "flower" },
+  { id: "heart",    name: "爱心",   fam: "flower" },
+  { id: "bow",      name: "蝴蝶结", fam: "flower" },
+  { id: "star",     name: "五角星", fam: "gold" },
+  { id: "spark",    name: "闪光",   fam: "gold" },
+  { id: "crown",    name: "皇冠",   fam: "gold" },
+  { id: "note",     name: "音符",   fam: "gold" },
+  { id: "cross",    name: "十字",   fam: "gold" },
 ];
-const DECOR_MAP = Object.fromEntries(DECORS.map((d) => [d.id, d]));
+const SHAPE_MAP = Object.fromEntries(SHAPES.map((s) => [s.id, s]));
+
+const VARIANTS = [
+  { id: "white",    name: "银白",   hex: "#f4f7fb", hex2: "#d7e0ec" },
+  { id: "pearl",    name: "珍珠",   hex: "#fff8ec", hex2: "#e0cbb0" },
+  { id: "pink",     name: "樱粉",   hex: "#f9c6d4", hex2: "#e294ac" },
+  { id: "coral",    name: "珊瑚",   hex: "#f59b84", hex2: "#d96f58" },
+  { id: "red",      name: "正红",   hex: "#d8394f", hex2: "#a01c30" },
+  { id: "gold",     name: "金",     hex: "#e2b968", hex2: "#ab7f2e" },
+  { id: "rosegold", name: "玫瑰金", hex: "#e0a88f", hex2: "#b87a62" },
+  { id: "blue",     name: "湖蓝",   hex: "#7fb2e6", hex2: "#4378b1" },
+  { id: "mint",     name: "薄荷",   hex: "#8ed3bf", hex2: "#4f9f89" },
+  { id: "purple",   name: "紫",     hex: "#b296de", hex2: "#7b5bab" },
+  { id: "black",    name: "黑",     hex: "#544e5c", hex2: "#221f27" },
+];
+const VARIANT_MAP = Object.fromEntries(VARIANTS.map((v) => [v.id, v]));
+/* 形状选择键上的小预览用它，浅色形状在白底上也看得清 */
+VARIANT_MAP.icon = { id: "icon", name: "预览", hex: "#efe7de", hex2: "#9d8b78" };
+
+/* 客人点单用的四类装饰，以及参考图里画哪一款 */
+const DECOR_FAMILY_NAMES = { crystal: "水钻", pearl: "珍珠", flower: "小花", gold: "金饰" };
 const DECOR_NEED = { crystal: 1, pearl: 3, flower: 1, gold: 3 };
+const REP_SHAPE = { crystal: "crystal", pearl: "pearl", flower: "flower", gold: "star" };
+const REP_VARIANT = { crystal: "white", pearl: "pearl", flower: "pearl", gold: "gold" };
 
 const BRUSHES = [
   { id: "thin",    name: "细笔", size: 7 },
@@ -103,16 +184,37 @@ function mulberry32(a) {
   };
 }
 function lum(r, g, b) { return 0.299 * r + 0.587 * g + 0.114 * b; }
-/* 最近的调色板颜色：用来判断这像素是哪种颜色 */
-function nearestId(r, g, b) {
-  let best = PAL[0].id, bd = 1e9;
-  for (let i = 0; i < PAL.length; i++) {
-    const p = PAL[i];
-    const dr = r - p.r, dg = g - p.g, db = b - p.b;
-    const d = dr * dr + dg * dg + db * db;
-    if (d < bd) { bd = d; best = p.id; }
+
+/* HSL：色板有 109 种，按色相 / 饱和度 / 明度判断涂的是不是那种颜色 */
+function rgb2hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  let h = 0, s = 0;
+  const d = mx - mn;
+  if (d > 1e-6) {
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (mx === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
   }
-  return best;
+  return { h, s, l };
+}
+function hueGap(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+/* 像素是不是客人要的那个颜色（允许软边晕开的偏差） */
+function colorMatch(px, chroma, tgt) {
+  if (tgt.s < 0.14) {
+    return px.s < 0.34 && px.l - tgt.l >= -0.16 && px.l - tgt.l <= 0.16;
+  }
+  const dl = px.l - tgt.l;
+  return hueGap(px.h, tgt.h) <= 22 && px.s >= tgt.s * 0.45 && dl >= -0.16 && dl <= 0.20;
+}
+/* 近白（法式白边）：亮且几乎不带色 */
+function isWhite(px, chroma) {
+  return px.l >= 0.90 && chroma <= 24;
 }
 
 /* ================= 指甲形状（订单条 / 封面用） ================= */
@@ -150,8 +252,9 @@ let stats = [];      // 每只甲上的闪粉粒数
 function resetStats() { stats = NAILS.map(() => ({ glitter: 0 })); }
 resetStats();
 
-const brush = { color: "nude", size: BRUSH_MAP.mid.size, mode: "solid" };
-let decorTool = null;
+const brush = { color: "nude4", size: BRUSH_MAP.mid.size, mode: "solid" };
+let decorShape = null;
+let decorVariant = "white";
 
 /* 把 ART + 装饰 + 光泽合成，再按甲床蒙版裁切 */
 function composeArt() {
@@ -166,7 +269,7 @@ function composeArt() {
     cctx.save();
     cctx.translate(n.cx, n.cy);
     cctx.rotate(n.rot);
-    paintDecorAt(cctx, n.w, dc.type, dc.lx, dc.ly);
+    paintDecorAt(cctx, n.w, dc.type, dc.variant, dc.lx, dc.ly);
     cctx.restore();
   });
 
@@ -355,83 +458,382 @@ function paintFinish(ctx, cx, cy, w, h, cfg, seed) {
 /* 装饰（参考图用，自动居中） */
 function paintDecor(ctx, cx, cy, w, h, cfg) {
   if (cfg.color === "bare" || cfg.decor === "none") return;
-  const dec = cfg.decor;
-  if (dec === "crystal") {
-    paintDecorAt(ctx, w, "crystal", 0, h * 0.04);
-  } else if (dec === "pearl") {
-    for (let k = -1; k <= 1; k++) paintDecorAt(ctx, w, "pearl", w * 0.21 * k, h * 0.16);
-  } else if (dec === "flower") {
-    paintDecorAt(ctx, w, "flower", 0, h * 0.02);
-  } else if (dec === "gold") {
-    paintDecorAt(ctx, w, "gold", -w * 0.12, -h * 0.16);
-    paintDecorAt(ctx, w, "gold", w * 0.14, -h * 0.05);
-    paintDecorAt(ctx, w, "gold", -w * 0.02, h * 0.09);
+  const fam = cfg.decor;
+  const shape = REP_SHAPE[fam] || "crystal";
+  const variant = REP_VARIANT[fam] || "white";
+  if (fam === "pearl") {
+    for (let k = -1; k <= 1; k++) paintDecorAt(ctx, w, shape, variant, cx + w * 0.21 * k, cy + h * 0.16);
+  } else if (fam === "gold") {
+    paintDecorAt(ctx, w, shape, variant, cx - w * 0.12, cy - h * 0.16);
+    paintDecorAt(ctx, w, shape, variant, cx + w * 0.14, cy - h * 0.05);
+    paintDecorAt(ctx, w, shape, variant, cx - w * 0.02, cy + h * 0.09);
+  } else {
+    paintDecorAt(ctx, w, shape, variant, cx, cy + h * 0.04);
   }
 }
 
-/* 单个装饰，画在甲的局部坐标 (lx, ly)，尺寸跟着甲宽 */
-function paintDecorAt(ctx, w, type, lx, ly) {
+/* 圆角矩形 */
+function rrPath(ctx, x, y, w2, h2, r) {
+  r = Math.min(r, w2 / 2, h2 / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w2 - r, y);
+  ctx.quadraticCurveTo(x + w2, y, x + w2, y + r);
+  ctx.lineTo(x + w2, y + h2 - r);
+  ctx.quadraticCurveTo(x + w2, y + h2, x + w2 - r, y + h2);
+  ctx.lineTo(x + r, y + h2);
+  ctx.quadraticCurveTo(x, y + h2, x, y + h2 - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+/* 多角星 */
+function starPath(ctx, s, pts, inner) {
+  ctx.beginPath();
+  for (let i = 0; i < pts * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / pts;
+    const r = i % 2 ? s * inner : s;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+function heartPath(ctx, s) {
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.78);
+  ctx.bezierCurveTo(-s * 1.34, -s * 0.12, -s * 0.64, -s * 1.08, 0, -s * 0.40);
+  ctx.bezierCurveTo(s * 0.64, -s * 1.08, s * 1.34, -s * 0.12, 0, s * 0.78);
+  ctx.closePath();
+}
+
+/* 单个装饰，画在甲的局部坐标 (lx, ly)，尺寸跟着甲宽。
+   shape 是 21 种形状之一，variant 是 11 种材质之一。 */
+function paintDecorAt(ctx, w, shape, variant, lx, ly) {
+  const sh = SHAPE_MAP[shape] || SHAPE_MAP.crystal;
+  const v = VARIANT_MAP[variant] || VARIANTS[0];
+  const fill = v.hex, edge = v.hex2;
+  const s = w * 0.26;
   ctx.save();
   ctx.translate(lx, ly);
-  if (type === "crystal") {
-    const s = w * 0.27;
-    ctx.beginPath();
-    ctx.moveTo(0, -s);
-    ctx.lineTo(s * 0.74, 0);
-    ctx.lineTo(0, s * 1.06);
-    ctx.lineTo(-s * 0.74, 0);
-    ctx.closePath();
-    const dg = ctx.createLinearGradient(-s, -s, s, s);
-    dg.addColorStop(0, "#ffffff");
-    dg.addColorStop(0.5, "#dfe6f0");
-    dg.addColorStop(1, "#ffffff");
-    ctx.fillStyle = dg;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  const solid = (stroke) => {
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.strokeStyle = "rgba(120,130,150,.28)";
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.74, 0);
-    ctx.lineTo(s * 0.74, 0);
-    ctx.strokeStyle = "rgba(120,130,150,.22)";
-    ctx.stroke();
-  } else if (type === "pearl") {
-    const pr = w * 0.145;
-    ctx.beginPath();
-    ctx.arc(0, 0, pr, 0, Math.PI * 2);
-    const pg = ctx.createRadialGradient(-pr * 0.3, -pr * 0.4, pr * 0.1, 0, 0, pr);
-    pg.addColorStop(0, "#fffdf9");
-    pg.addColorStop(1, "#e6d5c1");
-    ctx.fillStyle = pg;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(196,160,140,.35)";
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
-  } else if (type === "flower") {
-    const pr = w * 0.105, orb = w * 0.15;
-    for (let k = 0; k < 5; k++) {
-      const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * orb, Math.sin(a) * orb, pr, 0, Math.PI * 2);
-      ctx.fillStyle = "#fffdf7";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(198,158,138,.42)";
-      ctx.lineWidth = 0.7;
+    if (stroke !== false) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = Math.max(0.55, w * 0.020);
       ctx.stroke();
     }
+  };
+  const shine = (r, ox, oy) => {
     ctx.beginPath();
-    ctx.arc(0, 0, pr * 0.52, 0, Math.PI * 2);
-    ctx.fillStyle = "#d8ae63";
+    ctx.arc(ox === undefined ? -r * 0.32 : ox, oy === undefined ? -r * 0.38 : oy, r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,.62)";
     ctx.fill();
-  } else if (type === "gold") {
-    const s = w * 0.11;
-    ctx.beginPath();
-    ctx.moveTo(-s, s * 0.5);
-    ctx.lineTo(0, -s);
-    ctx.lineTo(s, s * 0.4);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(206,163,86,.94)";
-    ctx.fill();
+  };
+
+  switch (sh.id) {
+    case "crystal": {
+      const c = w * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(0, -c);
+      ctx.lineTo(c * 0.74, 0);
+      ctx.lineTo(0, c * 1.06);
+      ctx.lineTo(-c * 0.74, 0);
+      ctx.closePath();
+      const dg = ctx.createLinearGradient(-c, -c, c, c);
+      dg.addColorStop(0, "#ffffff");
+      dg.addColorStop(0.5, fill);
+      dg.addColorStop(1, edge);
+      ctx.fillStyle = dg;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(120,130,150,.30)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-c * 0.74, 0);
+      ctx.lineTo(c * 0.74, 0);
+      ctx.strokeStyle = "rgba(120,130,150,.22)";
+      ctx.stroke();
+      break;
+    }
+    case "diamond": {
+      const c = w * 0.20;
+      ctx.beginPath();
+      ctx.moveTo(0, -c * 1.35);
+      ctx.lineTo(c * 1.1, 0);
+      ctx.lineTo(0, c * 1.35);
+      ctx.lineTo(-c * 1.1, 0);
+      ctx.closePath();
+      const dg = ctx.createLinearGradient(0, -c, 0, c);
+      dg.addColorStop(0, "#ffffff");
+      dg.addColorStop(0.45, fill);
+      dg.addColorStop(1, edge);
+      ctx.fillStyle = dg;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.55)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      break;
+    }
+    case "square": {
+      const c = s * 0.66;
+      rrPath(ctx, -c, -c, c * 2, c * 2, c * 0.32);
+      solid();
+      shine(c * 0.5);
+      break;
+    }
+    case "triangle": {
+      const c = s * 0.86;
+      ctx.beginPath();
+      ctx.moveTo(0, -c);
+      ctx.lineTo(c * 1.02, c * 0.7);
+      ctx.lineTo(-c * 1.02, c * 0.7);
+      ctx.closePath();
+      solid();
+      break;
+    }
+    case "ring": {
+      const r = s * 0.80;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = Math.max(1.2, w * 0.085);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r + w * 0.045, 0, Math.PI * 2);
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      break;
+    }
+    case "snow": {
+      const r = s * 0.95;
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = Math.max(0.9, w * 0.035);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const x = Math.cos(a) * r, y = Math.sin(a) * r;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        const bx = Math.cos(a) * r * 0.58, by = Math.sin(a) * r * 0.58;
+        for (const da of [-0.62, 0.62]) {
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(a + da) * r * 0.32, by + Math.sin(a + da) * r * 0.32);
+          ctx.stroke();
+        }
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1, w * 0.035), 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      break;
+    }
+    case "pearl": {
+      const pr = w * 0.155;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr, 0, Math.PI * 2);
+      const pg = ctx.createRadialGradient(-pr * 0.32, -pr * 0.42, pr * 0.08, 0, 0, pr);
+      pg.addColorStop(0, "#fffdf9");
+      pg.addColorStop(0.55, fill);
+      pg.addColorStop(1, edge);
+      ctx.fillStyle = pg;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(160,130,110,.28)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      break;
+    }
+    case "dot": {
+      const pr = w * 0.11;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr, 0, Math.PI * 2);
+      solid(false);
+      break;
+    }
+    case "moon": {
+      const r = s * 0.80;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, Math.PI * 0.30, Math.PI * 1.70, false);
+      ctx.arc(r * 0.42, 0, r * 0.92, Math.PI * 1.48, Math.PI * 0.52, true);
+      ctx.closePath();
+      solid();
+      break;
+    }
+    case "drop": {
+      const c = s * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, -c);
+      ctx.bezierCurveTo(c * 0.72, -c * 0.18, c * 0.72, c * 0.42, 0, c * 0.72);
+      ctx.bezierCurveTo(-c * 0.72, c * 0.42, -c * 0.72, -c * 0.18, 0, -c);
+      ctx.closePath();
+      solid();
+      shine(c * 0.32, -c * 0.14, c * 0.10);
+      break;
+    }
+    case "shell": {
+      const c = s * 0.95;
+      const hy = c * 0.55; // 铰合处在下，扇形朝上
+      ctx.beginPath();
+      ctx.moveTo(-c, hy);
+      ctx.arc(0, hy, c, Math.PI, Math.PI * 2, false);
+      ctx.closePath();
+      solid();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 0.55;
+      for (let k = 1; k <= 5; k++) {
+        const a = Math.PI + (k * Math.PI) / 6;
+        ctx.beginPath();
+        ctx.moveTo(0, hy);
+        ctx.lineTo(Math.cos(a) * c, hy + Math.sin(a) * c);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "flower": {
+      const pr = w * 0.105, orb = w * 0.15;
+      for (let k = 0; k < 5; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * orb, Math.sin(a) * orb, pr, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = edge;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = edge;
+      ctx.fill();
+      break;
+    }
+    case "leaf": {
+      const c = s * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, c);
+      ctx.bezierCurveTo(-c * 0.95, c * 0.20, -c * 0.62, -c * 0.86, 0, -c);
+      ctx.bezierCurveTo(c * 0.62, -c * 0.86, c * 0.95, c * 0.20, 0, c);
+      ctx.closePath();
+      solid();
+      ctx.beginPath();
+      ctx.moveTo(0, c * 0.7);
+      ctx.lineTo(0, -c * 0.7);
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      break;
+    }
+    case "clover": {
+      const r = s * 0.42, o = s * 0.38;
+      for (const [dx, dy] of [[0, -o], [o, 0], [0, o], [-o, 0]]) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = edge;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+      break;
+    }
+    case "heart": {
+      heartPath(ctx, s * 0.92);
+      solid();
+      shine(s * 0.28, -s * 0.3, -s * 0.16);
+      break;
+    }
+    case "bow": {
+      const c = s * 0.86;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-c, -c * 0.58);
+      ctx.quadraticCurveTo(-c * 1.1, 0, -c, c * 0.58);
+      ctx.closePath();
+      solid();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(c, -c * 0.58);
+      ctx.quadraticCurveTo(c * 1.1, 0, c, c * 0.58);
+      ctx.closePath();
+      solid();
+      ctx.beginPath();
+      ctx.arc(0, 0, c * 0.20, 0, Math.PI * 2);
+      ctx.fillStyle = edge;
+      ctx.fill();
+      break;
+    }
+    case "star": {
+      starPath(ctx, s * 1.0, 5, 0.44);
+      solid();
+      break;
+    }
+    case "spark": {
+      starPath(ctx, s * 1.05, 4, 0.24);
+      solid();
+      shine(s * 0.2, 0, 0);
+      break;
+    }
+    case "crown": {
+      const c = s * 0.95;
+      ctx.beginPath();
+      ctx.moveTo(-c, c * 0.55);
+      ctx.lineTo(-c, -c * 0.55);
+      ctx.lineTo(-c * 0.45, -c * 0.05);
+      ctx.lineTo(0, -c * 0.75);
+      ctx.lineTo(c * 0.45, -c * 0.05);
+      ctx.lineTo(c, -c * 0.55);
+      ctx.lineTo(c, c * 0.55);
+      ctx.closePath();
+      solid();
+      break;
+    }
+    case "note": {
+      const c = s * 0.82;
+      ctx.beginPath();
+      ctx.ellipse(-c * 0.28, c * 0.52, c * 0.36, c * 0.28, -0.32, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(c * 0.02, c * 0.52);
+      ctx.lineTo(c * 0.02, -c * 0.55);
+      ctx.lineTo(c * 0.62, -c * 0.42);
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = Math.max(0.9, w * 0.032);
+      ctx.stroke();
+      break;
+    }
+    case "cross": {
+      const c = s * 0.80, t = c * 0.34;
+      ctx.beginPath();
+      ctx.moveTo(-t, -c);
+      ctx.lineTo(t, -c);
+      ctx.lineTo(t, -t);
+      ctx.lineTo(c, -t);
+      ctx.lineTo(c, t);
+      ctx.lineTo(t, t);
+      ctx.lineTo(t, c);
+      ctx.lineTo(-t, c);
+      ctx.lineTo(-t, t);
+      ctx.lineTo(-c, t);
+      ctx.lineTo(-c, -t);
+      ctx.lineTo(-t, -t);
+      ctx.closePath();
+      solid();
+      break;
+    }
+    default: {
+      starPath(ctx, s, 5, 0.44);
+      solid();
+    }
   }
   ctx.restore();
 }
@@ -588,7 +990,7 @@ function rebuildArt() {
       }
       if (op.points.length === 1) paintSegment(op, op.points[0][0], op.points[0][1], op.points[0][0] + 0.01, op.points[0][1]);
     } else if (op.type === "decor") {
-      decors.push({ d: op.d, type: op.decor, lx: op.lx, ly: op.ly });
+      decors.push({ d: op.d, type: op.decor, variant: op.variant, lx: op.lx, ly: op.ly });
     } else if (op.type === "clear") {
       actx.clearRect(0, 0, IMG_W, IMG_H);
       decors = [];
@@ -643,11 +1045,11 @@ const state = {
 /* 封面上那只手：先做好一套样板甲，比空白好看 */
 function coverDesign() {
   return [
-    { color: "rose",   finish: "french",  decor: "none"   },
-    { color: "rose",   finish: "french",  decor: "none"   },
-    { color: "rose",   finish: "french",  decor: "none"   },
-    { color: "rose",   finish: "solid",   decor: "pearl"  },
-    { color: "rose",   finish: "french",  decor: "none"   },
+    { color: "rose3",  finish: "french",  decor: "none"   },
+    { color: "rose3",  finish: "french",  decor: "none"   },
+    { color: "rose3",  finish: "french",  decor: "none"   },
+    { color: "rose3",  finish: "solid",   decor: "pearl"  },
+    { color: "rose3",  finish: "french",  decor: "none"   },
   ];
 }
 
@@ -726,24 +1128,11 @@ function drawStrip(canvas, design, width) {
 
 /* ================= 工具区 ================= */
 
+let colorFam = "nude";
+
 function buildTools() {
-  const cr = $("#color-row");
-  cr.innerHTML = "";
-  COLORS.forEach((c) => {
-    const b = document.createElement("button");
-    b.className = "sw" + (c.id === "ivory" ? " ivory" : "");
-    b.dataset.id = c.id;
-    b.style.background = c.hex;
-    b.title = c.name;
-    if (c.id === "ivory") b.innerHTML = '<span class="tag">白</span>';
-    b.onclick = () => {
-      brush.color = c.id;
-      // 只有橡皮时选颜色才切回实色笔；软边 / 闪粉保留笔型
-      if (brush.mode === "eraser") setBrush("mid");
-      syncTools();
-    };
-    cr.appendChild(b);
-  });
+  buildColorUI();
+  buildDecorUI();
 
   const br = $("#brush-row");
   br.innerHTML = "";
@@ -754,25 +1143,99 @@ function buildTools() {
     el.textContent = b.name;
     el.onclick = () => {
       setBrush(b.id);
-      if (b.id !== "glitter" && b.id !== "soft" && b.id !== "eraser") decorTool = null;
+      if (b.id !== "glitter" && b.id !== "soft" && b.id !== "eraser") decorShape = null;
       syncTools();
     };
     br.appendChild(el);
   });
+}
 
-  const dr = $("#decor-row");
-  dr.innerHTML = "";
-  DECORS.filter((d) => d.id !== "none").forEach((d) => {
-    const el = document.createElement("button");
-    el.className = "chip";
-    el.dataset.id = d.id;
-    el.textContent = d.name;
-    el.onclick = () => {
-      decorTool = decorTool === d.id ? null : d.id;
+/* ---------- 109 种颜色：先选色系，再选深浅 ---------- */
+
+function colorsInFam(key) {
+  return key === "special" ? SPECIALS : COLORS.filter((c) => c.fam === key);
+}
+
+function buildColorUI() {
+  const fr = $("#family-row");
+  fr.innerHTML = "";
+  FAMILIES.concat([{ key: "special", name: "特殊" }]).forEach((f) => {
+    const b = document.createElement("button");
+    b.className = "chip fam";
+    b.dataset.id = f.key;
+    b.textContent = f.name;
+    b.onclick = () => { colorFam = f.key; renderSwatches(); syncTools(); };
+    fr.appendChild(b);
+  });
+  renderSwatches();
+}
+
+function renderSwatches() {
+  const cr = $("#color-row");
+  cr.innerHTML = "";
+  colorsInFam(colorFam).forEach((c) => {
+    const b = document.createElement("button");
+    b.className = "sw";
+    b.dataset.id = c.id;
+    b.style.background = c.hex;
+    b.title = c.name;
+    b.onclick = () => {
+      brush.color = c.id;
+      // 只有橡皮时选颜色才切回实色笔；软边 / 闪粉保留笔型
+      if (brush.mode === "eraser") setBrush("mid");
       syncTools();
     };
-    dr.appendChild(el);
+    cr.appendChild(b);
   });
+  syncTools();
+}
+
+/* ---------- 231 种装饰：先选形状，再选材质，点甲面摆放 ---------- */
+
+function buildDecorUI() {
+  const sr = $("#shape-row");
+  sr.innerHTML = "";
+  SHAPES.forEach((sh) => {
+    const el = document.createElement("button");
+    el.className = "dsh";
+    el.dataset.id = sh.id;
+    const cv = document.createElement("canvas");
+    drawDecorIcon(cv, sh.id, "icon");
+    const nm = document.createElement("span");
+    nm.textContent = sh.name;
+    el.appendChild(cv);
+    el.appendChild(nm);
+    el.onclick = () => {
+      decorShape = decorShape === sh.id ? null : sh.id;
+      syncTools();
+    };
+    sr.appendChild(el);
+  });
+
+  const vr = $("#variant-row");
+  vr.innerHTML = "";
+  VARIANTS.forEach((v) => {
+    const b = document.createElement("button");
+    b.className = "sw sm";
+    b.dataset.id = v.id;
+    b.style.background = `linear-gradient(135deg, ${v.hex}, ${v.hex2})`;
+    b.title = v.name;
+    b.onclick = () => { decorVariant = v.id; syncTools(); };
+    vr.appendChild(b);
+  });
+}
+
+function drawDecorIcon(cv, shape, variant) {
+  const size = 34, dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = size * dpr; cv.height = size * dpr;
+  cv.style.width = size + "px"; cv.style.height = size + "px";
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  ctx.save();
+  ctx.translate(size / 2, size / 2);
+  paintDecorAt(ctx, size * 1.62, shape, variant, 0, 0);
+  ctx.restore();
 }
 
 function setBrush(id) {
@@ -782,9 +1245,12 @@ function setBrush(id) {
 }
 
 function syncTools() {
+  $$("#family-row .chip").forEach((el) => el.classList.toggle("on", el.dataset.id === colorFam));
   $$("#color-row .sw").forEach((el) => {
     el.classList.toggle("on", brush.mode !== "eraser" && el.dataset.id === brush.color);
   });
+  const cur = COLOR_MAP[brush.color];
+  if ($("#color-name")) $("#color-name").textContent = "当前颜色：" + (cur ? cur.name : "");
   $$("#brush-row .chip").forEach((el) => {
     const id = el.dataset.id;
     const on = id === "soft" || id === "glitter" || id === "eraser"
@@ -792,11 +1258,15 @@ function syncTools() {
       : brush.mode === "solid" && brush.size === BRUSH_MAP[id].size;
     el.classList.toggle("on", on);
   });
-  $$("#decor-row .chip").forEach((el) => {
-    el.classList.toggle("on", el.dataset.id === decorTool);
-  });
-  $("#hint").textContent = decorTool
-    ? "点想放装饰的位置 —— 点一下放一个，再点装饰键可以取消。"
+  $$("#shape-row .dsh").forEach((el) => el.classList.toggle("on", el.dataset.id === decorShape));
+  $$("#variant-row .sw").forEach((el) => el.classList.toggle("on", el.dataset.id === decorVariant));
+  const shp = decorShape ? SHAPE_MAP[decorShape] : null;
+  const vv = VARIANT_MAP[decorVariant] || VARIANTS[0];
+  if ($("#decor-name")) {
+    $("#decor-name").textContent = shp ? `现在放：${shp.name} · ${vv.name}` : "现在放：不装饰";
+  }
+  $("#hint").textContent = decorShape
+    ? "点指甲上想放装饰的位置 —— 点一下放一个；再点一次形状键取消。"
     : brush.mode === "eraser"
       ? "擦掉涂出去的部分，直接在指甲上来回擦。"
       : "直接用手指在指甲上涂。白色涂指尖是法式；软边笔晕开是渐变；闪粉笔撒细闪。";
@@ -815,7 +1285,7 @@ let live = null; // {op, last}
 
 function beginStroke(ev) {
   const [x, y] = toImage(ev);
-  if (decorTool) {
+  if (decorShape) {
     const d = nailAt(x, y);
     if (d < 0) return;
     const n = NAILS[d];
@@ -823,9 +1293,9 @@ function beginStroke(ev) {
     const cr = Math.cos(n.rot), sr = Math.sin(n.rot);
     const lx = dx * cr + dy * sr;
     const ly = -dx * sr + dy * cr;
-    const op = { type: "decor", decor: decorTool, d, lx, ly };
+    const op = { type: "decor", decor: decorShape, variant: decorVariant, d, lx, ly };
     ops.push(op);
-    decors.push({ type: op.decor, d, lx, ly });
+    decors.push({ type: op.decor, variant: op.variant, d, lx, ly });
     scheduleRender();
     return;
   }
@@ -891,7 +1361,12 @@ $("#clear").onclick = () => {
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 
 function makeOrder(level) {
-  const pool = COLORS.filter((c) => c.lv >= 0 && c.lv <= Math.min(4, Math.floor(level / 2)));
+  const cap = Math.min(4, 1 + Math.floor(level / 2));
+  const pool = COLORS.filter((c) => {
+    if (c.lv < 0 || c.lv > cap) return false;
+    const { r, g, b } = hexToRgb(c.hex);
+    return lum(r, g, b) <= 216; // 太浅的颜色在甲床上几乎看不出来，不点
+  });
   const base = pick(pool);
   const design = Array.from({ length: 5 }, () => ({ color: base.id, finish: "solid", decor: "none" }));
 
@@ -902,8 +1377,14 @@ function makeOrder(level) {
   design.forEach((d) => (d.finish = finish));
 
   let accent = null;
-  if (level >= 2) {
-    accent = pick(pool.filter((c) => c.id !== base.id));
+  if (level >= 2 && pool.length > 1) {
+    const bh = rgb2hsl(...Object.values(hexToRgb(base.hex)));
+    const others = pool.filter((c) => c.id !== base.id);
+    const distinct = others.filter((c) => {
+      const h = rgb2hsl(...Object.values(hexToRgb(c.hex)));
+      return hueGap(h.h, bh.h) > 22 || Math.abs(h.l - bh.l) > 0.14;
+    });
+    accent = pick(distinct.length ? distinct : others);
     design[3].color = accent.id;
   }
 
@@ -916,8 +1397,8 @@ function makeOrder(level) {
 
 function describe(design, base, finish) {
   const fdesc = { solid: "", french: "，指尖要白色", ombre: "，做渐变（指尖晕浅）", glitter: "，撒一层细闪" }[finish];
-  const decName = { crystal: "一颗水钻", pearl: "三颗珍珠", flower: "一朵小花", gold: "几片金箔" };
-  const bits = [`${base.name}色${fdesc}`];
+  const decName = { crystal: "一颗水钻", pearl: "三颗珍珠", flower: "一朵小花", gold: "三片金箔" };
+  const bits = [`底色${base.name}${fdesc}`];
   for (let i = 0; i < 5; i++) {
     const d = design[i];
     const parts = [];
@@ -934,7 +1415,7 @@ function startOrder() {
   state.free = false;
   state.order = makeOrder(state.level);
   clearArt();
-  decorTool = null;
+  decorShape = null;
   setBrush("mid");
   $("#order-card").classList.remove("hidden");
   $("#free-banner").classList.add("hidden");
@@ -958,7 +1439,7 @@ function startFree() {
   state.free = true;
   state.order = null;
   clearArt();
-  decorTool = null;
+  decorShape = null;
   setBrush("mid");
   $("#order-card").classList.add("hidden");
   $("#free-banner").classList.remove("hidden");
@@ -1008,8 +1489,15 @@ function buildSamples() {
   }
 }
 
-function countDecor(d, type) {
-  return decors.filter((x) => x.d === d && x.type === type).length;
+function decorFam(x) {
+  const sh = SHAPE_MAP[x.type];
+  return sh ? sh.fam : x.type;
+}
+function countDecor(d, family) {
+  return decors.filter((x) => x.d === d && decorFam(x) === family).length;
+}
+function nailDecorCount(d) {
+  return decors.filter((x) => x.d === d).length;
 }
 
 function score() {
@@ -1019,24 +1507,24 @@ function score() {
     const s = nailSamples && nailSamples[i];
     const need = { base: 0, white: 0, tipWhite: 0, lowBase: 0, covered: 0, tipLight: 0 };
     const baseHex = hexToRgb(hexOf(t.color));
-    const baseLum = lum(baseHex.r, baseHex.g, baseHex.b);
+    const tgt = rgb2hsl(baseHex.r, baseHex.g, baseHex.b);
     if (s && s.total) {
       s.items.forEach((it) => {
         const a = data[it.off + 3];
         if (a < 90) return;
         need.covered++;
         const r = data[it.off], g = data[it.off + 1], b = data[it.off + 2];
-        const id = nearestId(r, g, b);
-        const l = lum(r, g, b);
-        if (id === t.color) {
+        const px = rgb2hsl(r, g, b);
+        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+        if (colorMatch(px, chroma, tgt)) {
           need.base++;
           if (it.zone === 2) need.lowBase++;
         }
-        if (id === "ivory") {
+        if (isWhite(px, chroma)) {
           need.white++;
           if (it.zone === 0) need.tipWhite++;
         }
-        if (it.zone === 0 && l > baseLum + 22) need.tipLight++;
+        if (it.zone === 0 && px.l > tgt.l + 0.10) need.tipLight++;
       });
     }
     const tot = Math.max(1, s ? s.total : 1);
@@ -1065,10 +1553,10 @@ function score() {
     }
     if (ok) pts++;
 
-    // 3) 装饰
+    // 3) 装饰（按种类算，放哪种形状都行）
     if (t.decor !== "none") {
       if (countDecor(i, t.decor) >= DECOR_NEED[t.decor]) pts++;
-    } else if (countDecor(i, "crystal") + countDecor(i, "pearl") + countDecor(i, "flower") + countDecor(i, "gold") === 0) {
+    } else if (nailDecorCount(i) === 0) {
       pts++;
     }
   });

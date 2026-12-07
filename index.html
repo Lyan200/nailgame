@@ -63,17 +63,25 @@
     <p class="pick-hint" id="hint">直接用手指在指甲上涂。</p>
 
     <div class="tools">
-      <div class="tool-row">
-        <span class="tool-label">颜色</span>
+      <div class="tool-row col">
+        <div class="tool-head">
+          <span class="tool-label">颜色</span>
+          <span id="color-name" class="tool-cur">当前颜色：</span>
+        </div>
+        <div id="family-row" class="fam-row"></div>
         <div id="color-row" class="swatches"></div>
       </div>
       <div class="tool-row">
         <span class="tool-label">笔</span>
         <div id="brush-row" class="chips"></div>
       </div>
-      <div class="tool-row">
-        <span class="tool-label">装饰</span>
-        <div id="decor-row" class="chips"></div>
+      <div class="tool-row col">
+        <div class="tool-head">
+          <span class="tool-label">装饰</span>
+          <span id="decor-name" class="tool-cur">现在放：不装饰</span>
+        </div>
+        <div id="shape-row" class="shape-row"></div>
+        <div id="variant-row" class="variant-row"></div>
       </div>
       <div class="tool-row actions-row">
         <button id="undo" class="ghost mini">撤销一步</button>
