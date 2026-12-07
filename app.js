@@ -3145,11 +3145,11 @@ function upLamp(ctx, x, cordTop, shadeY, color, glowA) {
 function upAwning(ctx, tier, frac) {
   let x0, x1, top, bot, main, cream, rail;
   if (tier === 1) {
-    x0 = 24; x1 = 296; top = 44; bot = 66;
+    x0 = 24; x1 = 296; top = 44; bot = 78;
     main = "#b0566a"; cream = "#fbf2ec"; rail = "#8e3f52";
   } else {
-    x0 = 34; x1 = 218; top = 132; bot = 152;
-    main = "#b9764f"; cream = "#f2e0cb"; rail = "#8e5535";
+    x0 = 34; x1 = 218; top = 132; bot = 160;
+    main = "#c6865c"; cream = "#f2e0cb"; rail = "#8e5535";
   }
   const cx = (x0 + x1) / 2, full = x1 - x0;
   const w = full * Math.max(0.2, Math.min(1.12, frac));
@@ -3163,7 +3163,9 @@ function upAwning(ctx, tier, frac) {
     ctx.beginPath(); ctx.arc(ax + i * sw + sw * 0.25, bot, sc, 0, Math.PI); ctx.fill();
     ctx.beginPath(); ctx.arc(ax + i * sw + sw * 0.75, bot, sc, 0, Math.PI); ctx.fill();
   }
-  ctx.fillStyle = "rgba(52,36,26,.14)";
+  ctx.fillStyle = "rgba(52,36,26,.18)";
+  ctx.fillRect(ax, top, w, 5);
+  ctx.fillStyle = "rgba(52,36,26,.12)";
   ctx.fillRect(ax, bot + sc - 1, w, 5);
 }
 
@@ -3203,8 +3205,8 @@ function upDoorLeaf(ctx, tier, w, h) {
 /* ---- L1 美甲摊位 ---- */
 function upScene1(ctx) {
   const g = ctx.createLinearGradient(0, 0, 0, UP_GROUND_Y);
-  g.addColorStop(0, "#fdf9f3");
-  g.addColorStop(1, "#f0e2d4");
+  g.addColorStop(0, "#f8f1e6");
+  g.addColorStop(1, "#efe1d1");
   ctx.fillStyle = g; ctx.fillRect(0, 0, 320, UP_GROUND_Y);
 
   ctx.fillStyle = "#f3ead9"; ctx.fillRect(0, UP_GROUND_Y, 320, 360 - UP_GROUND_Y);
@@ -3328,7 +3330,7 @@ function upScene2(ctx) {
   for (let y = 28, r = 0; y < 286; y += 11, r++) {
     const off = (r % 2) ? 11.5 : 0;
     for (let x = 26 + off; x < 294; x += 23) {
-      ctx.beginPath(); ctx.moveTo(x + 0.5, y); ctx.lineTo(x + 0.5, y + 11); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 0.5, y); ctx.lineTo(x + 0.5, Math.min(y + 11, 286)); ctx.stroke();
     }
   }
   /* 檐口 */
