@@ -6,6 +6,8 @@
   --line:#ece2d8;
   --rose:#b0566a;
   --rose-soft:#f7e9ea;
+  /* 小字用：--rose 在 --rose-soft 上只有 4.06:1，主题文字单独取更深的色（≥4.5:1） */
+  --rose-ink:#9c4658;
   --gold:#c9a05e;
 }
 *{box-sizing:border-box}
@@ -22,7 +24,7 @@ body{
 .hidden{display:none!important}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 
-.kicker{font-size:10.5px;letter-spacing:.24em;color:var(--rose);font-weight:600}
+.kicker{font-size:10.5px;letter-spacing:.24em;color:var(--rose-ink);font-weight:600}
 h1{
   font-family:"Songti SC","Noto Serif SC",Georgia,serif;
   font-size:38px;line-height:1.15;font-weight:600;margin:10px 0 12px;letter-spacing:.04em;
@@ -91,7 +93,7 @@ body.sheet-open .hand-wrap{will-change:transform}
 .tchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 
 /* ---------- 工具 ---------- */
-.pick-hint{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 2px 6px;padding:6px 12px;border-radius:10px;background:var(--rose-soft);font-size:13px;font-weight:500;color:var(--rose);line-height:1.35;transition:opacity .18s ease}
+.pick-hint{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 2px 6px;padding:6px 12px;border-radius:10px;background:var(--rose-soft);font-size:13px;font-weight:500;color:var(--rose-ink);line-height:1.35;transition:opacity .18s ease}
 /* 面板打开时手上移，指尖会压住这行字；面板里已有同样的「下一步」，先隐掉 */
 body.sheet-open .pick-hint{opacity:0}
 .pick-hint::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dot,#b0566a);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
@@ -131,7 +133,7 @@ body.sheet-open .pick-hint{opacity:0}
   border:1px solid var(--line);background:#fff;color:#5d534a;border-radius:11px;
   padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer;
 }
-.chip.on{background:var(--rose-soft);border-color:#e6c2c9;color:var(--rose)}
+.chip.on{background:var(--rose-soft);border-color:#e6c2c9;color:var(--rose-ink)}
 .chip.locked{opacity:.35}
 
 .actions-row{gap:8px}
@@ -269,8 +271,8 @@ body.sheet-open .pick-hint{opacity:0}
 .home-next{text-align:center;font-size:12px;color:var(--muted);margin:-2px 0 -2px}
 .decor-lock{font-size:11px;color:var(--muted);margin:10px 0 0;text-align:center}
 body[data-shop="2"]{--paper:#f8f2ea}
-body[data-shop="3"]{--paper:#f5f3f7;--rose:#8f6fa8;--rose-soft:#f0eaf5}
-body[data-shop="4"]{--paper:#f7f2ea;--rose:#a3783f;--rose-soft:#f6efe2}
+body[data-shop="3"]{--paper:#f5f3f7;--rose:#8f6fa8;--rose-soft:#f0eaf5;--rose-ink:#6f4f88}
+body[data-shop="4"]{--paper:#f7f2ea;--rose:#a3783f;--rose-soft:#f6efe2;--rose-ink:#7a5726}
 body.upgrading{overflow:hidden}
 
 /* ---------- 升级动画覆盖层（§4） ---------- */
