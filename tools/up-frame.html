@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UP FRAME</title>
+<style>html,body{margin:0;background:#ddd}iframe{display:block;border:0;width:390px;height:844px}</style>
+</head>
+<body>
+<iframe id="g" src="../index.html"></iframe>
+<script>
+const m = location.hash.match(/^#(\d)@(\d+)$/) || [0, "4", "0"];
+const tier = +m[1], T = +m[2];
+const f = document.getElementById("g");
+f.addEventListener("load", () => {
+  const w = f.contentWindow;
+  const N = w.__nail;
+  if (!N) { document.title = "NO NAIL"; return; }
+  const q = [];
+  w.requestAnimationFrame = (cb) => { q.length = 0; q.push(cb); return 1; };
+  N.playUpgrade(tier);
+  const st = N.getUpAnim();
+  if (!st) { document.title = "NO ANIM"; return; }
+  q[0](st.start + T);
+  window.__upInfo = { tier, T, skip: f.contentDocument.querySelector(".up-skip").style.opacity };
+  document.title = "READY T" + T + " SKIP" + window.__upInfo.skip;
+});
+</script>
+</body>
+</html>

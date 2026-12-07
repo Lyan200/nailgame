@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SHOP PREVIEW</title>
+<style>
+  body{margin:0;background:#ececec;font:12px -apple-system,"PingFang SC",sans-serif}
+  #wrap{display:flex;flex-wrap:wrap;gap:14px;padding:14px}
+  .box{background:#fff;padding:6px;border-radius:6px}
+  .box canvas{display:block;width:320px;height:360px}
+  .cap{text-align:center;padding:4px 0 0;color:#333}
+  iframe{position:fixed;left:-9999px;top:0;border:0}
+</style>
+</head>
+<body>
+<div id="wrap">waiting…</div>
+<iframe id="g" src="../index.html" width="390" height="844"></iframe>
+<script>
+const f = document.getElementById("g");
+function go() {
+  const N = f.contentWindow.__nail;
+  if (!N || !N.upLayer) { setTimeout(go, 100); return; }
+  const wrap = document.getElementById("wrap");
+  wrap.textContent = "";
+  [[1, "L1 美甲摊位"], [2, "L2 路边店铺"], [3, "L3 商场商铺"], [4, "L4 指尖工作室"]].forEach(([t, name]) => {
+    const box = document.createElement("div");
+    box.className = "box";
+    const c = document.createElement("canvas");
+    c.width = 640; c.height = 720;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(N.upLayer(t, { sign: true, door: true, awning: true }, 2), 0, 0);
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    cap.textContent = name;
+    box.appendChild(c); box.appendChild(cap);
+    wrap.appendChild(box);
+  });
+  document.title = "READY";
+}
+f.addEventListener("load", () => setTimeout(go, 200));
+</script>
+</body>
+</html>

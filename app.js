@@ -2992,10 +2992,11 @@ function deliver() {
 }
 
 /* ================= 升级动画（§4） ================= */
-/* 4.5 秒，Canvas 布景 + DOM 标题卡；静态层全部预渲染到离屏画布，
-   每帧只做位移 / 缩放 / 透明度，不用 shadowBlur。 */
+/* 4.5 秒，Canvas 布景 + DOM 标题卡；四级静态层按《四级店面视觉规范 v1》预渲染，
+   每帧只做位移 / 缩放 / 透明度，零图片、零 shadowBlur。 */
 
 const UP_MS = 4500, UP_SKIP_AT = 800, UP_SKIP_TO = 3100;
+const UP_GROUND_Y = 286;
 const UP_INFO = {
   2: { old: 1, name: "路边美甲店铺", sub: "从今天起，不用再收摊了。", main: "#b9764f", bg: "#f7f1ea" },
   3: { old: 2, name: "商场美甲商铺", sub: "有人专程来商场找你做手。", main: "#8f7bb5", bg: "#f4f2f6" },
@@ -3022,211 +3023,654 @@ function upRR(ctx, x, y, w, h, r) {
 function upEaseInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 function upEaseOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function upEaseOutBack(t) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
-function upDoorRect() { return { x: 138, y: 198, w: 56, h: 102 }; }
 
-function upPal(tier) {
-  return {
-    1: { bg: "#f7f1ea", wall: "#efe3d2", wallLine: "#e2d2bc", wood: "#a9805c", glass: "#e2ebef", accent: "#b9764f", text: "#6b4f36" },
-    2: { bg: "#f7f1ea", wall: "#c98b6e", wallLine: "#b9785c", wood: "#8a5a3b", glass: "#eaf0f1", accent: "#b9764f", text: "#f7edda" },
-    3: { bg: "#f4f2f6", wall: "#ded9e6", wallLine: "#cfc8db", wood: "#8f7bb5", glass: "#e7eaf3", accent: "#8f7bb5", text: "#f3eefc" },
-    4: { bg: "#f6f2ec", wall: "#efe6d6", wallLine: "#e0d3bd", wood: "#9a6b45", glass: "#e9eef0", accent: "#b08a4f", text: "#fbf2dc" },
-  }[tier];
+/* 每级墙体顶线 / 门洞位置 / 地面色（§2 数值，逻辑 320×360，地面线 y=286） */
+function upBodyTop(tier) { return tier === 2 ? 28 : tier === 3 ? 38 : 22; }
+function upGround(tier) { return tier === 3 ? "#d9d3e2" : tier === 4 ? "#eadfd1" : tier === 2 ? "#e8dccd" : "#f3ead9"; }
+function upDoorRect(tier) {
+  if (tier === 3) return { x: 240, y: 38, w: 48, h: 248 };
+  if (tier === 4) return { x: 136, y: 104, w: 48, h: 182 };
+  return { x: 136, y: 168, w: 74, h: 118 };
 }
 
-function upAwning(ctx, tier, frac) {
-  const full = 208, cx = 160;
-  const w = full * Math.max(0.2, Math.min(1.12, frac));
-  const x = cx - w / 2, y = 108, stripes = 4;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 ? "#f4e6d4" : upPal(tier).accent;
-    ctx.fillRect(x + (w / stripes) * i, y, w / stripes + 0.6, 22);
+/* 小工具：混色 / 软阴影 / 甲油瓶 / 绿植 / 吊灯 / 小猫 / 人影 */
+function upParseHex(h) {
+  h = h.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function upMix(a, b, t) {
+  const A = upParseHex(a), B = upParseHex(b);
+  return "#" + A.map((v, i) => {
+    const c = Math.round(v + (B[i] - v) * t);
+    return ("0" + c.toString(16)).slice(-2);
+  }).join("");
+}
+function upShadow(ctx, cx, cy, rx, ry, a) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / rx);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  g.addColorStop(0, "rgba(52,36,26," + a + ")");
+  g.addColorStop(1, "rgba(52,36,26,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+const UP_BOTTLES = ["#b0566a", "#c98fb5", "#8fae9a", "#d9a05e", "#7f8bb5", "#b9764f", "#b9776a"];
+function upBottle(ctx, x, base, w, h, col) {
+  const capH = Math.max(3, h * 0.3);
+  ctx.fillStyle = upMix(col, "#ffffff", 0.42);
+  upRR(ctx, x, base - h + capH, w, h - capH, 1.2); ctx.fill();
+  ctx.fillStyle = upMix(col, "#1c1815", 0.62);
+  upRR(ctx, x + w * 0.22, base - h, w * 0.56, capH + 1, 0.8); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.55)";
+  ctx.fillRect(x + 1.4, base - h + capH + 1.5, 1.2, Math.max(2, h - capH - 3));
+}
+function upCat(ctx, x, base, sc) {
+  ctx.save();
+  ctx.translate(x, base);
+  ctx.scale(sc, sc);
+  ctx.fillStyle = "#7a543c";
+  ctx.beginPath(); ctx.ellipse(0, -13, 9, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-1, -28, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-7, -32); ctx.lineTo(-6, -40); ctx.lineTo(-1, -34); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(2, -34); ctx.lineTo(5, -41); ctx.lineTo(7, -31); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#7a543c"; ctx.lineWidth = 4; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(8, -6); ctx.quadraticCurveTo(21, 0, 17, -13); ctx.stroke();
+  ctx.restore();
+}
+function upPerson(ctx, x, base, sc) {
+  ctx.save();
+  ctx.translate(x, base);
+  ctx.scale(sc, sc);
+  ctx.fillStyle = "rgba(107,74,54,.28)";
+  ctx.beginPath(); ctx.arc(0, -27, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-9, 0);
+  ctx.quadraticCurveTo(-10, -20, 0, -21);
+  ctx.quadraticCurveTo(10, -20, 9, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function upPlant(ctx, cx, base, h, potCol) {
+  const potH = h * 0.26, potTop = base - potH, potW = h * 0.30;
+  ctx.fillStyle = potCol;
+  ctx.beginPath();
+  ctx.moveTo(cx - potW / 2, potTop);
+  ctx.lineTo(cx + potW / 2, potTop);
+  ctx.lineTo(cx + potW * 0.36, base);
+  ctx.lineTo(cx - potW * 0.36, base);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.22)";
+  ctx.fillRect(cx - potW / 2, potTop, potW * 0.28, potH * 0.8);
+  ctx.fillStyle = "#5a4634";
+  ctx.fillRect(cx - potW / 2, potTop - 1.5, potW, 2.4);
+  const cols = ["#6f8f63", "#7f9e74", "#8fae7f", "#5f7f55"];
+  for (let i = 0; i < 9; i++) {
+    const a = (i - 4) / 4;
+    const tipX = cx + a * h * 0.34;
+    const tipY = potTop - h * 0.70 * (1 - Math.abs(a) * 0.30);
+    ctx.fillStyle = cols[i % 4];
+    ctx.beginPath();
+    ctx.moveTo(cx + a * h * 0.05, potTop);
+    ctx.quadraticCurveTo(cx + a * h * 0.20, potTop - h * 0.36, tipX, tipY);
+    ctx.quadraticCurveTo(cx + a * h * 0.06, potTop - h * 0.30, cx + a * h * 0.02, potTop);
+    ctx.closePath(); ctx.fill();
   }
-  ctx.fillStyle = "rgba(60,40,30,.12)";
-  ctx.fillRect(x, y + 22, w, 3);
 }
-
-/* 场景：不含招牌 / 门扇 / 新遮阳棚（这些按时间轴单独画） */
-function upShop(ctx, tier, opts) {
-  const o = Object.assign({ sign: true, door: true, awning: true }, opts || {});
-  const p = upPal(tier);
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0, 0, 320, 360);
-
-  if (tier === 1) {
-    ctx.fillStyle = p.wood;
-    ctx.fillRect(58, 252, 204, 10);
-    ctx.fillRect(70, 262, 8, 38);
-    ctx.fillRect(242, 262, 8, 38);
-    ctx.fillStyle = "rgba(255,255,255,.5)";
-    ctx.fillRect(64, 254, 192, 4);
-    ctx.fillStyle = "#d8c4a6";
-    upRR(ctx, 96, 186, 128, 52, 4); ctx.fill();
-    ctx.strokeStyle = "#bfa887"; ctx.lineWidth = 2;
-    upRR(ctx, 96, 186, 128, 52, 4); ctx.stroke();
-    ctx.fillStyle = "#6b4f36";
-    ctx.font = '600 26px "Songti SC","Noto Serif SC",serif';
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("美", 140, 212);
-    ctx.fillText("甲", 180, 212);
-    ctx.fillStyle = "#c9bfb2";
-    ctx.fillRect(24, 268, 40, 8);
-    ctx.fillRect(28, 276, 6, 24);
-    ctx.fillRect(54, 276, 6, 24);
-    ctx.strokeStyle = "#8a7a68"; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(252, 300); ctx.lineTo(252, 238);
-    ctx.quadraticCurveTo(252, 222, 236, 222); ctx.stroke();
-    ctx.fillStyle = "#f2d8a8";
-    ctx.beginPath(); ctx.arc(230, 222, 10, 0, Math.PI * 2); ctx.fill();
-    const g = ctx.createRadialGradient(230, 222, 2, 230, 222, 62);
-    g.addColorStop(0, "rgba(255,226,168,.32)");
-    g.addColorStop(1, "rgba(255,226,168,0)");
+function upLamp(ctx, x, cordTop, shadeY, color, glowA) {
+  if (glowA) {
+    const g = ctx.createRadialGradient(x, shadeY + 13, 2, x, shadeY + 13, 26);
+    g.addColorStop(0, "rgba(255,217,160," + glowA + ")");
+    g.addColorStop(1, "rgba(255,217,160,0)");
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(230, 222, 62, 0, Math.PI * 2); ctx.fill();
-    if (o.awning) upAwning(ctx, 1, 1);
-    return;
+    ctx.beginPath(); ctx.arc(x, shadeY + 13, 26, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.strokeStyle = "rgba(74,65,89,.5)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, cordTop); ctx.lineTo(x, shadeY); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x - 11, shadeY + 10);
+  ctx.lineTo(x - 4, shadeY);
+  ctx.lineTo(x + 4, shadeY);
+  ctx.lineTo(x + 11, shadeY + 10);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.22)";
+  ctx.fillRect(x - 7, shadeY + 3, 14, 1.6);
+  ctx.fillStyle = "#fff3d6";
+  ctx.beginPath(); ctx.arc(x, shadeY + 11, 2.6, 0, Math.PI * 2); ctx.fill();
+}
 
-  // 地面
-  ctx.fillStyle = tier === 3 ? "#e7e3ee" : tier === 4 ? "#efe8db" : "#efe4d6";
-  ctx.fillRect(0, 300, 320, 60);
-  ctx.strokeStyle = "rgba(90,70,60,.14)"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, 300.5); ctx.lineTo(320, 300.5); ctx.stroke();
-
-  if (tier === 3) {
-    // 商场走廊：左右各一家降饱和店面
-    ctx.fillStyle = "#d3cedd"; ctx.fillRect(0, 140, 54, 160);
-    ctx.fillStyle = "#cfd4cf"; ctx.fillRect(266, 140, 54, 160);
-    ctx.fillStyle = "rgba(120,110,130,.35)";
-    ctx.fillRect(10, 168, 34, 10); ctx.fillRect(276, 168, 34, 10);
-    ctx.fillStyle = "#c9c4d4"; ctx.fillRect(18, 190, 22, 110); ctx.fillRect(280, 190, 22, 110);
+/* 遮阳棚：L1 条纹棚满宽；L2 固定棚，动画时按 frac 撑开（§2.1 / §2.2） */
+function upAwning(ctx, tier, frac) {
+  let x0, x1, top, bot, main, cream, rail;
+  if (tier === 1) {
+    x0 = 24; x1 = 296; top = 44; bot = 66;
+    main = "#b0566a"; cream = "#fbf2ec"; rail = "#8e3f52";
+  } else {
+    x0 = 34; x1 = 218; top = 132; bot = 152;
+    main = "#b9764f"; cream = "#f2e0cb"; rail = "#8e5535";
   }
+  const cx = (x0 + x1) / 2, full = x1 - x0;
+  const w = full * Math.max(0.2, Math.min(1.12, frac));
+  const ax = cx - w / 2;
+  const sw = w / 6, sc = sw / 4;
+  ctx.fillStyle = rail;
+  ctx.fillRect(ax - 2, top - 4, w + 4, 4);
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 ? cream : main;
+    ctx.fillRect(ax + i * sw, top, sw + 0.6, bot - top);
+    ctx.beginPath(); ctx.arc(ax + i * sw + sw * 0.25, bot, sc, 0, Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.arc(ax + i * sw + sw * 0.75, bot, sc, 0, Math.PI); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(52,36,26,.14)";
+  ctx.fillRect(ax, bot + sc - 1, w, 5);
+}
 
-  // 墙体
-  ctx.fillStyle = p.wall;
-  upRR(ctx, 56, 116, 208, 184, 5); ctx.fill();
-  if (tier === 2) {
-    ctx.strokeStyle = p.wallLine; ctx.lineWidth = 1;
-    for (let y = 130; y < 298; y += 14) {
-      ctx.beginPath(); ctx.moveTo(56, y); ctx.lineTo(264, y); ctx.stroke();
+/* 门叶：L2 木框暖玻璃、L3 深框玻璃、L4 黄铜框暖玻璃 */
+function upDoorLeaf(ctx, tier, w, h) {
+  const frame = tier === 2 ? "#6b4a36" : tier === 3 ? "#4a4159" : "#b08a4f";
+  const fw = tier === 2 ? 6 : tier === 3 ? 3 : 4;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#fff0d6");
+  g.addColorStop(1, "#ffd79c");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(fw, fw, w - fw * 2, h - fw * 2); ctx.clip();
+  ctx.fillStyle = "rgba(255,255,255,.30)";
+  ctx.beginPath();
+  ctx.moveTo(w * 0.18, 0); ctx.lineTo(w * 0.34, 0);
+  ctx.lineTo(w * 0.06, h); ctx.lineTo(-w * 0.10, h);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.16)";
+  ctx.beginPath();
+  ctx.moveTo(w * 0.46, 0); ctx.lineTo(w * 0.54, 0);
+  ctx.lineTo(w * 0.26, h); ctx.lineTo(w * 0.18, h);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = frame; ctx.lineWidth = fw;
+  ctx.strokeRect(fw / 2, fw / 2, w - fw, h - fw);
+  const bar = tier === 2 ? h * 0.44 : tier === 3 ? h * 0.645 : h * 0.505;
+  ctx.fillStyle = frame;
+  ctx.fillRect(fw, bar - fw / 2, w - fw * 2, fw);
+  ctx.fillStyle = "#b08a4f";
+  if (tier === 3) ctx.fillRect(4, h * 0.60, 3, 16);
+  else if (tier === 4) ctx.fillRect(w - 9, h * 0.44, 3.5, 14);
+  else ctx.fillRect(w - 15, h * 0.50, 5, 7);
+}
+
+/* ---- L1 美甲摊位 ---- */
+function upScene1(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, UP_GROUND_Y);
+  g.addColorStop(0, "#fdf9f3");
+  g.addColorStop(1, "#f0e2d4");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 320, UP_GROUND_Y);
+
+  ctx.fillStyle = "#f3ead9"; ctx.fillRect(0, UP_GROUND_Y, 320, 360 - UP_GROUND_Y);
+  ctx.strokeStyle = "#e3d3bd"; ctx.lineWidth = 1;
+  [[64, 286, 4, 360], [150, 286, 132, 360], [236, 286, 268, 360], [300, 286, 352, 360]].forEach((p) => {
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke();
+  });
+  ctx.strokeStyle = "rgba(227,211,189,.7)";
+  ctx.beginPath(); ctx.moveTo(0, 318.5); ctx.lineTo(320, 318.5); ctx.stroke();
+
+  /* 老巷墙：檐口 + 落水管 */
+  ctx.fillStyle = "#e9d8c2"; ctx.fillRect(0, 16, 320, 4);
+  ctx.fillStyle = "#f6ecdf"; ctx.fillRect(0, 20, 320, 3);
+  ctx.fillStyle = "#e8d8c6"; ctx.fillRect(266, 24, 5, 262);
+  ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(266, 24, 1.4, 262);
+
+  upAwning(ctx, 1, 1);
+  const sh = ctx.createLinearGradient(0, 78, 0, 100);
+  sh.addColorStop(0, "rgba(52,36,26,.10)");
+  sh.addColorStop(1, "rgba(52,36,26,0)");
+  ctx.fillStyle = sh; ctx.fillRect(24, 78, 272, 22);
+
+  /* 折叠木屏 + 圆镜 + 色卡 */
+  ctx.fillStyle = "#d3a884"; ctx.fillRect(100, 92, 126, 108);
+  ctx.fillStyle = "rgba(107,74,54,.10)";
+  for (let y = 98; y < 200; y += 6) ctx.fillRect(100, y, 126, 1);
+  ctx.fillStyle = "#b98a64";
+  [100, 131.5, 163, 194.5, 226].forEach((x) => { ctx.fillRect(x, 92, 4, 108); });
+
+  ctx.fillStyle = "#b0566a";
+  ctx.beginPath(); ctx.arc(134, 132, 21.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#fdf4ee";
+  ctx.beginPath(); ctx.arc(134, 132, 18.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  ctx.beginPath();
+  ctx.moveTo(126, 120); ctx.lineTo(132, 118); ctx.lineTo(145, 140); ctx.lineTo(139, 142);
+  ctx.closePath(); ctx.fill();
+
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const x = 166 + c * 14, y = 106 + r * 24;
+      ctx.fillStyle = "#fffdf8"; ctx.fillRect(x - 1, y - 1, 12, 18);
+      ctx.fillStyle = UP_BOTTLES[(r * 4 + c) % 6];
+      ctx.fillRect(x, y, 10, 16);
     }
   }
-  if (tier === 4) {
-    // 双层玻璃
-    ctx.fillStyle = p.glass;
-    upRR(ctx, 66, 132, 188, 166, 4); ctx.fill();
-    ctx.strokeStyle = "#c8b78f"; ctx.lineWidth = 2;
-    ctx.strokeRect(66, 132, 188, 166);
-    ctx.beginPath(); ctx.moveTo(160, 132); ctx.lineTo(160, 298); ctx.stroke();
-    ctx.fillStyle = "rgba(255,214,150,.16)";
-    upRR(ctx, 68, 134, 90, 162, 3); ctx.fill();
-    upRR(ctx, 162, 134, 90, 162, 3); ctx.fill();
-    // 两盆高绿植
-    [30, 286].forEach((bx) => {
-      ctx.fillStyle = "#8a6a4a";
-      ctx.fillRect(bx - 10, 268, 20, 30);
-      ctx.fillStyle = "#7f9e74";
-      for (let k = 0; k < 5; k++) {
-        ctx.beginPath();
-        ctx.ellipse(bx + (k - 2) * 5, 252 - (k % 2) * 12, 7, 16, (k - 2) * 0.12, 0, Math.PI * 2);
-        ctx.fill();
-      }
+
+  /* 工作台 + 桌布 */
+  upShadow(ctx, 160, 283, 138, 6, 0.10);
+  ctx.fillStyle = "#f8ede2"; ctx.fillRect(28, 203, 264, 79);
+  ctx.fillStyle = "#edd2d4";
+  for (let x = 40; x < 292; x += 24) ctx.fillRect(x, 203, 10, 72);
+  ctx.fillStyle = "#f2ded8"; ctx.fillRect(28, 275, 264, 7);
+  ctx.fillStyle = "#d2ab86"; ctx.fillRect(28, 196, 264, 7);
+  ctx.fillStyle = "#e6c8a8"; ctx.fillRect(28, 196, 264, 2);
+
+  for (let i = 0; i < 7; i++) upBottle(ctx, 136 + i * 11, 196, 7, 16, UP_BOTTLES[i % 6]);
+
+  ctx.fillStyle = "#f7e9ea"; upRR(ctx, 204, 184, 32, 12, 6); ctx.fill();
+  ctx.fillStyle = "rgba(176,86,106,.18)"; upRR(ctx, 204, 190, 32, 6, 3); ctx.fill();
+
+  ctx.strokeStyle = "#b98a64"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+  [[250, 183], [255, 183], [260, 183]].forEach((p, i) => {
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + (i - 1) * 3, 167); ctx.stroke();
+  });
+  ctx.fillStyle = "#efe4d5"; upRR(ctx, 246, 182, 18, 14, 2); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fillRect(247, 184, 3, 11);
+
+  /* 塑料凳 / 木箱 + 4 瓶 / 手写纸板 */
+  upShadow(ctx, 220, 286, 22, 5, 0.16);
+  ctx.fillStyle = "#d98a92"; upRR(ctx, 205, 238, 30, 8, 4); ctx.fill();
+  ctx.strokeStyle = "#c9787f"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(210, 245); ctx.lineTo(207, 285); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(230, 245); ctx.lineTo(233, 285); ctx.stroke();
+
+  upShadow(ctx, 74, 286, 26, 5, 0.16);
+  ctx.fillStyle = "#cfae86"; ctx.fillRect(54, 252, 40, 34);
+  ctx.fillStyle = "#dcc09c"; ctx.fillRect(52, 250, 44, 4);
+  ctx.fillStyle = "rgba(107,74,54,.18)";
+  ctx.fillRect(54, 266, 40, 1.5); ctx.fillRect(54, 278, 40, 1.5);
+  for (let i = 0; i < 4; i++) upBottle(ctx, 58 + i * 10, 250, 6, 14, UP_BOTTLES[(i + 2) % 6]);
+
+  ctx.save();
+  ctx.translate(52, 172);
+  ctx.rotate(-5 * Math.PI / 180);
+  ctx.fillStyle = "rgba(52,36,26,.14)"; upRR(ctx, -16, -22, 38, 48, 2); ctx.fill();
+  ctx.fillStyle = "#ecdbc6"; upRR(ctx, -18, -24, 36, 48, 2); ctx.fill();
+  ctx.strokeStyle = "#d8c3a6"; ctx.lineWidth = 1; upRR(ctx, -17, -23, 34, 46, 1.5); ctx.stroke();
+  ctx.fillStyle = "#4a3b30";
+  ctx.font = '600 20px "Songti SC","Noto Serif SC",serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("美", 0, -10);
+  ctx.fillText("甲", 0, 12);
+  ctx.restore();
+
+  upLamp(ctx, 282, 80, 104, "#d9c49a", 0.30);
+  upShadow(ctx, 296, 286, 16, 4, 0.14);
+  upPlant(ctx, 296, 286, 44, "#c47a55");
+}
+
+/* ---- L2 路边美甲店铺 ---- */
+function upScene2(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, UP_GROUND_Y);
+  g.addColorStop(0, "#fdf8f2");
+  g.addColorStop(1, "#f2e7da");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 320, UP_GROUND_Y);
+
+  ctx.fillStyle = "#e8dccd"; ctx.fillRect(0, 286, 320, 74);
+  ctx.strokeStyle = "#dbcdb9"; ctx.lineWidth = 1;
+  [[40, 286, 18, 360], [150, 286, 140, 360], [260, 286, 282, 360]].forEach((p) => {
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke();
+  });
+  ctx.beginPath(); ctx.moveTo(0, 320.5); ctx.lineTo(320, 320.5); ctx.stroke();
+
+  /* 砖墙 */
+  ctx.fillStyle = "#b9764f"; ctx.fillRect(26, 28, 268, 258);
+  ctx.strokeStyle = "rgba(207,150,114,.55)"; ctx.lineWidth = 1;
+  for (let y = 28; y <= 286; y += 11) {
+    ctx.beginPath(); ctx.moveTo(26, y + 0.5); ctx.lineTo(294, y + 0.5); ctx.stroke();
+  }
+  for (let y = 28, r = 0; y < 286; y += 11, r++) {
+    const off = (r % 2) ? 11.5 : 0;
+    for (let x = 26 + off; x < 294; x += 23) {
+      ctx.beginPath(); ctx.moveTo(x + 0.5, y); ctx.lineTo(x + 0.5, y + 11); ctx.stroke();
+    }
+  }
+  /* 檐口 */
+  ctx.fillStyle = "#8e5535"; ctx.fillRect(21, 20, 278, 5);
+  ctx.fillStyle = "#a3663f"; ctx.fillRect(21, 25, 278, 4);
+  ctx.fillStyle = "rgba(255,255,255,.20)"; ctx.fillRect(21, 20, 278, 1.2);
+
+  /* 橱窗 */
+  const wx = 44, wy = 168, ww = 78, wh = 76;
+  ctx.fillStyle = "#6b4a36"; ctx.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
+  const wg = ctx.createLinearGradient(0, wy, 0, wy + wh);
+  wg.addColorStop(0, "#fff2da");
+  wg.addColorStop(1, "#ffd79c");
+  ctx.fillStyle = wg; ctx.fillRect(wx, wy, ww, wh);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(wx, wy, ww, wh); ctx.clip();
+  ctx.fillStyle = "rgba(255,255,255,.30)";
+  ctx.beginPath();
+  ctx.moveTo(wx + 16, wy); ctx.lineTo(wx + 30, wy);
+  ctx.lineTo(wx + 4, wy + wh); ctx.lineTo(wx - 10, wy + wh);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "#6b4a36"; ctx.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
+  for (let i = 0; i < 5; i++) upBottle(ctx, wx + 8 + i * 14, wy + wh - 3, 8, 17, UP_BOTTLES[(i + 1) % 6]);
+  upCat(ctx, 100, wy + wh - 2, 0.95);
+  ctx.fillStyle = "#c98f6c"; ctx.fillRect(wx - 8, wy + wh + 6, ww + 16, 6);
+  ctx.fillStyle = "rgba(60,40,30,.16)"; ctx.fillRect(wx - 8, wy + wh + 12, ww + 16, 2);
+
+  /* 门：木框暖玻璃 + 「营业中」 */
+  const d = upDoorRect(2);
+  ctx.fillStyle = "#6b4a36"; ctx.fillRect(d.x - 6, d.y - 6, d.w + 12, d.h + 6);
+  ctx.save(); ctx.translate(d.x, d.y); upDoorLeaf(ctx, 2, d.w, d.h); ctx.restore();
+  ctx.fillStyle = "#fdf6ea"; upRR(ctx, 142, 176, 32, 13, 6); ctx.fill();
+  ctx.fillStyle = "#a9574a";
+  ctx.font = '600 7.2px "Hiragino Sans GB","PingFang SC",sans-serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("营业中", 158, 183);
+
+  /* 挑出吊牌的横臂与吊杆（牌面由 upSign 逐帧落下） */
+  ctx.fillStyle = "#7c573f"; ctx.fillRect(192, 90, 104, 4);
+  ctx.fillStyle = "#6b4a36"; ctx.fillRect(199, 94, 2, 8); ctx.fillRect(290, 94, 2, 8);
+  ctx.fillStyle = "rgba(52,36,26,.10)"; ctx.fillRect(192, 94, 104, 5);
+
+  upShadow(ctx, 240, 286, 18, 4, 0.16);
+  upPlant(ctx, 240, 286, 62, "#c47a55");
+
+  /* 门内暖光洒地 + 墙根接触阴影 */
+  const dg = ctx.createLinearGradient(0, 286, 0, 332);
+  dg.addColorStop(0, "rgba(255,214,150,.42)");
+  dg.addColorStop(1, "rgba(255,214,150,0)");
+  ctx.fillStyle = dg;
+  ctx.beginPath();
+  ctx.moveTo(d.x + 8, 286); ctx.lineTo(d.x + d.w - 8, 286);
+  ctx.lineTo(d.x + d.w + 30, 332); ctx.lineTo(d.x - 30, 332);
+  ctx.closePath(); ctx.fill();
+  const cs = ctx.createLinearGradient(0, 286, 0, 294);
+  cs.addColorStop(0, "rgba(52,36,26,.18)");
+  cs.addColorStop(1, "rgba(52,36,26,0)");
+  ctx.fillStyle = cs; ctx.fillRect(26, 286, 268, 8);
+}
+
+/* ---- L3 商场美甲商铺 ---- */
+function upScene3(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, UP_GROUND_Y);
+  g.addColorStop(0, "#faf8fd");
+  g.addColorStop(1, "#e9e4f0");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 320, UP_GROUND_Y);
+
+  /* 商场吊顶 + 灯槽 */
+  const cg = ctx.createLinearGradient(0, 0, 0, 38);
+  cg.addColorStop(0, "#d9d3e3");
+  cg.addColorStop(1, "#c6bfd3");
+  ctx.fillStyle = cg; ctx.fillRect(0, 0, 320, 38);
+  [54, 160, 266].forEach((x) => {
+    const lg = ctx.createLinearGradient(0, 38, 0, 130);
+    lg.addColorStop(0, "rgba(255,255,255,.30)");
+    lg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(x - 8, 20); ctx.lineTo(x + 8, 20);
+    ctx.lineTo(x + 26, 130); ctx.lineTo(x - 26, 130);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fffdfa"; upRR(ctx, x - 10, 7, 20, 4, 2); ctx.fill();
+  });
+
+  /* 左右邻店（压暗，用来把本店衬亮） */
+  ctx.fillStyle = "#544d64"; ctx.fillRect(0, 38, 26, 248); ctx.fillRect(294, 38, 26, 248);
+  ctx.fillStyle = "#3f3950"; ctx.fillRect(5, 66, 16, 200); ctx.fillRect(299, 66, 16, 200);
+  ctx.fillStyle = "rgba(255,255,255,.16)"; ctx.fillRect(14, 70, 2, 190); ctx.fillRect(303, 70, 2, 190);
+
+  /* 整面玻璃：外框 + 店内暖底 */
+  ctx.fillStyle = "#4a4159"; ctx.fillRect(26, 38, 268, 248);
+  const ig = ctx.createLinearGradient(0, 38, 0, 286);
+  ig.addColorStop(0, "#fff8ec");
+  ig.addColorStop(1, "#ffedd4");
+  ctx.fillStyle = ig; ctx.fillRect(29, 41, 262, 242);
+
+  /* 玫瑰主题墙 / 服务台 / 货架 / 吊灯 / 店内地面 */
+  ctx.fillStyle = "#f4dde3"; ctx.fillRect(34, 112, 252, 84);
+  ctx.fillStyle = "#e8c8d1"; ctx.fillRect(34, 192, 252, 4);
+
+  ctx.fillStyle = "#c9a9a2";
+  [124, 158, 190].forEach((y) => { ctx.fillRect(196, y, 56, 3); });
+  for (let r = 0; r < 3; r++) {
+    const y = 124 + r * 34;
+    for (let i = 0; i < 4; i++) upBottle(ctx, 201 + i * 13, y - 2, 8, 15, UP_BOTTLES[(r + i) % 6]);
+  }
+
+  ctx.fillStyle = "#6a5a80"; ctx.fillRect(56, 192, 130, 22);
+  ctx.fillStyle = "#564a6b"; ctx.fillRect(56, 211, 130, 3);
+  ctx.fillStyle = "#fff6e8"; upRR(ctx, 54, 186, 134, 7, 3); ctx.fill();
+  for (let i = 0; i < 5; i++) upBottle(ctx, 62 + i * 13, 186, 8, 16, UP_BOTTLES[i % 6]);
+
+  ctx.fillStyle = "#f6e4c6"; ctx.fillRect(29, 214, 262, 69);
+  ctx.strokeStyle = "rgba(180,150,110,.35)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(29, 250.5); ctx.lineTo(291, 250.5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(130, 214); ctx.lineTo(118, 283); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(200, 214); ctx.lineTo(208, 283); ctx.stroke();
+
+  upLamp(ctx, 96, 41, 96, "#4a4159", 0.42);
+  upLamp(ctx, 168, 41, 96, "#4a4159", 0.42);
+
+  /* 玻璃竖梃 + 反光 */
+  ctx.fillStyle = "#4a4159"; ctx.fillRect(118, 41, 2, 242); ctx.fillRect(240, 41, 2, 242);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(29, 41, 262, 242); ctx.clip();
+  ctx.fillStyle = "rgba(255,255,255,.22)";
+  ctx.beginPath();
+  ctx.moveTo(60, 41); ctx.lineTo(84, 41); ctx.lineTo(30, 210); ctx.lineTo(6, 210);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.10)";
+  ctx.beginPath();
+  ctx.moveTo(150, 41); ctx.lineTo(160, 41); ctx.lineTo(110, 283); ctx.lineTo(100, 283);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  /* 玻璃门（含黄铜竖把手，§2.3） */
+  const d = upDoorRect(3);
+  ctx.save(); ctx.translate(d.x, d.y); upDoorLeaf(ctx, 3, d.w, d.h); ctx.restore();
+
+  /* 走廊地面：冷灰 + 水磨石点 + 灯箱倒影 + 门内暖光 */
+  ctx.fillStyle = "#d9d3e2"; ctx.fillRect(0, 286, 320, 74);
+  const rnd = (() => { let s = 7; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * 320, y = 286 + rnd() * 74, r = 0.3 + rnd() * 0.6;
+    ctx.fillStyle = i % 3 === 0 ? "rgba(255,255,255,.55)" : "rgba(120,110,130,.30)";
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  const rf = ctx.createLinearGradient(0, 286, 0, 340);
+  rf.addColorStop(0, "rgba(255,248,236,.55)");
+  rf.addColorStop(1, "rgba(255,248,236,0)");
+  ctx.fillStyle = rf; ctx.fillRect(26, 286, 268, 54);
+  const sg = ctx.createLinearGradient(0, 286, 0, 326);
+  sg.addColorStop(0, "rgba(255,214,150,.34)");
+  sg.addColorStop(1, "rgba(255,214,150,0)");
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.moveTo(244, 286); ctx.lineTo(284, 286);
+  ctx.lineTo(300, 326); ctx.lineTo(228, 326);
+  ctx.closePath(); ctx.fill();
+}
+
+/* ---- L4 指尖工作室 ---- */
+function upScene4(ctx) {
+  const g = ctx.createLinearGradient(0, 0, 0, UP_GROUND_Y);
+  g.addColorStop(0, "#fdf9f3");
+  g.addColorStop(1, "#efe4d5");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 320, UP_GROUND_Y);
+
+  /* 奶油石材门面 + 檐口 */
+  ctx.fillStyle = "#f0e7db"; ctx.fillRect(30, 22, 260, 264);
+  ctx.strokeStyle = "rgba(228,215,198,.9)"; ctx.lineWidth = 1;
+  for (let y = 36; y < 286; y += 14) {
+    ctx.beginPath(); ctx.moveTo(30, y + 0.5); ctx.lineTo(290, y + 0.5); ctx.stroke();
+  }
+  for (let y = 22, r = 0; y < 286; y += 14, r++) {
+    const off = (r % 2) ? 18 : 0;
+    for (let x = 30 + off; x < 290; x += 36) {
+      ctx.beginPath(); ctx.moveTo(x + 0.5, y); ctx.lineTo(x + 0.5, y + 14); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = "#e2d3c0"; ctx.fillRect(25, 14, 270, 5);
+  ctx.fillStyle = "#f0e2d1"; ctx.fillRect(25, 19, 270, 3);
+  ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.fillRect(25, 14, 270, 1.2);
+
+  /* 门面画框：左橱窗 / 门 / 右橱窗（黄铜框 + 暖玻璃） */
+  const top = 104, bot = 283;
+  ctx.fillStyle = "#b08a4f"; ctx.fillRect(44, top, 232, bot - top);
+  const pane = (x0, x1) => {
+    const pg = ctx.createLinearGradient(0, top, 0, bot);
+    pg.addColorStop(0, "#ffefd2");
+    pg.addColorStop(1, "#ffd79a");
+    ctx.fillStyle = pg;
+    ctx.fillRect(x0 + 3, top + 3, x1 - x0 - 6, bot - top - 6);
+  };
+  pane(44, 136);
+  pane(184, 276);
+
+  /* 左橱窗：服务台 + 客人剪影 + 小画 + 吊灯 */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(47, 107, 86, 173); ctx.clip();
+  ctx.fillStyle = "#c99a63"; ctx.fillRect(50, 210, 86, 22);
+  ctx.fillStyle = "#d9ad7a"; ctx.fillRect(50, 210, 86, 4);
+  upPerson(ctx, 84, 210, 1.0);
+  ctx.fillStyle = "#fff8ea"; ctx.fillRect(102, 124, 18, 30);
+  ctx.strokeStyle = "#b08a4f"; ctx.lineWidth = 1.5; ctx.strokeRect(102, 124, 18, 30);
+  upLamp(ctx, 76, 104, 120, "#b08a4f", 0.40);
+  ctx.fillStyle = "rgba(255,255,255,.28)";
+  ctx.beginPath();
+  ctx.moveTo(60, 104); ctx.lineTo(74, 104); ctx.lineTo(46, 283); ctx.lineTo(32, 283);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  /* 右橱窗：产品架三层，每层 4 瓶 + 吊灯 */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(187, 107, 86, 173); ctx.clip();
+  ctx.fillStyle = "rgba(227,198,158,.47)"; ctx.fillRect(190, 140, 80, 102);
+  ctx.fillStyle = "#b08350";
+  [150, 180, 210].forEach((y) => { ctx.fillRect(192, y, 76, 3); });
+  for (let r = 0; r < 3; r++) {
+    const y = 150 + r * 30;
+    for (let i = 0; i < 4; i++) upBottle(ctx, 197 + i * 17, y - 2, 9, 17, UP_BOTTLES[(r * 2 + i) % 6]);
+  }
+  upLamp(ctx, 228, 104, 120, "#b08a4f", 0.40);
+  ctx.fillStyle = "rgba(255,255,255,.28)";
+  ctx.beginPath();
+  ctx.moveTo(200, 104); ctx.lineTo(214, 104); ctx.lineTo(186, 283); ctx.lineTo(172, 283);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  /* 门：黄铜框暖玻璃（关着，2400ms 起打开） */
+  const d = upDoorRect(4);
+  ctx.save(); ctx.translate(d.x, d.y); upDoorLeaf(ctx, 4, d.w, d.h); ctx.restore();
+
+  /* 门面左右高绿植（左高右矮，破对称） */
+  upShadow(ctx, 42, 286, 20, 5, 0.18);
+  upPlant(ctx, 42, 286, 94, "#8a6a37");
+  upShadow(ctx, 278, 286, 18, 4, 0.18);
+  upPlant(ctx, 278, 286, 78, "#8a6a37");
+
+  /* 石板地面 + 门内暖光 + 墙根接触阴影 */
+  ctx.fillStyle = "#eadfd1"; ctx.fillRect(0, 286, 320, 74);
+  ctx.strokeStyle = "#ded0bd"; ctx.lineWidth = 1;
+  [[30, 286, 10, 360], [120, 286, 108, 360], [210, 286, 222, 360], [300, 286, 330, 360]].forEach((p) => {
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke();
+  });
+  ctx.beginPath(); ctx.moveTo(0, 322.5); ctx.lineTo(320, 322.5); ctx.stroke();
+  const sg = ctx.createLinearGradient(0, 286, 0, 318);
+  sg.addColorStop(0, "rgba(255,214,150,.42)");
+  sg.addColorStop(1, "rgba(255,214,150,0)");
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.moveTo(140, 286); ctx.lineTo(180, 286);
+  ctx.lineTo(210, 318); ctx.lineTo(110, 318);
+  ctx.closePath(); ctx.fill();
+  const cs = ctx.createLinearGradient(0, 283, 0, 292);
+  cs.addColorStop(0, "rgba(52,36,26,.16)");
+  cs.addColorStop(1, "rgba(52,36,26,0)");
+  ctx.fillStyle = cs; ctx.fillRect(30, 283, 260, 9);
+}
+
+/* 招牌：L2 深木吊牌 / L3 背光灯箱 / L4 黄铜阴刻牌（逐字出现） */
+function upSignText(tier) {
+  return tier === 2 ? "指尖小铺" : tier === 3 ? "指尖小铺 · 商场店" : "指尖工作室";
+}
+function upSign(ctx, tier, shown, glow) {
+  const text = upSignText(tier);
+  const chars = Array.from(text);
+  const meta = tier === 2
+    ? { cx: 244, cy: 119, step: 22.5, color: "#f7efe4" }
+    : tier === 3
+      ? { cx: 160, cy: 61, step: 21.5, color: "#4a4159" }
+      : { cx: 160, cy: 63, step: 26, color: "#463519" };
+
+  if (tier === 2) {
+    ctx.fillStyle = "rgba(52,36,26,.18)"; upRR(ctx, 197, 106, 100, 33, 4); ctx.fill();
+    ctx.fillStyle = "#5a3f30"; upRR(ctx, 194, 102, 100, 34, 4); ctx.fill();
+    ctx.fillStyle = "#7c573f"; ctx.fillRect(196, 103, 96, 2);
+    ctx.fillStyle = "#422d21"; ctx.fillRect(196, 134.5, 96, 1.5);
+  } else if (tier === 3) {
+    if (glow > 0) {
+      const g = ctx.createRadialGradient(160, 61, 10, 160, 61, 170);
+      g.addColorStop(0, "rgba(255,250,238," + (0.46 * glow).toFixed(3) + ")");
+      g.addColorStop(1, "rgba(255,250,238,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(160, 61, 170, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(52,36,26,.14)"; upRR(ctx, 46, 47, 232, 34, 3); ctx.fill();
+    ctx.fillStyle = "#fffaf2"; ctx.fillRect(44, 44, 232, 34);
+    ctx.strokeStyle = "#4a4159"; ctx.lineWidth = 1; ctx.strokeRect(44.5, 44.5, 231, 33);
+  } else {
+    const bg = ctx.createLinearGradient(0, 44, 0, 82);
+    bg.addColorStop(0, "#c49a5c");
+    bg.addColorStop(1, "#9e7a3f");
+    ctx.fillStyle = "rgba(52,36,26,.18)"; ctx.fillRect(98, 47, 124, 38);
+    ctx.fillStyle = bg; ctx.fillRect(96, 44, 128, 38);
+    ctx.fillStyle = "#d3b17a"; ctx.fillRect(96, 44, 128, 2);
+    ctx.fillStyle = "#8a6a37"; ctx.fillRect(96, 80, 128, 2);
+    ctx.fillStyle = "#d3b17a";
+    [[106, 54], [214, 54], [106, 72], [214, 72]].forEach((p) => {
+      ctx.beginPath(); ctx.arc(p[0], p[1], 1.1, 0, Math.PI * 2); ctx.fill();
     });
   }
 
-  // 橱窗（店铺 / 商铺）
-  if (tier !== 4) {
-    ctx.fillStyle = p.glass;
-    upRR(ctx, 74, 196, 50, 62, 4); ctx.fill();
-    ctx.strokeStyle = p.wood; ctx.lineWidth = 4;
-    upRR(ctx, 74, 196, 50, 62, 4); ctx.stroke();
-    ctx.fillStyle = "rgba(255,214,150,.30)";
-    upRR(ctx, 76, 198, 46, 58, 3); ctx.fill();
-  }
-
-  // 门洞 + 门内暖光
-  const d = upDoorRect();
-  ctx.fillStyle = "#2b211b";
-  upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.fill();
-  const dg = ctx.createLinearGradient(0, d.y + d.h, 0, d.y);
-  dg.addColorStop(0, "rgba(255,206,140,0)");
-  dg.addColorStop(1, "rgba(255,206,140,.55)");
-  ctx.fillStyle = dg;
-  upRR(ctx, d.x + 2, d.y + 3, d.w - 4, d.h - 5, 3); ctx.fill();
-  ctx.strokeStyle = p.wood; ctx.lineWidth = 4;
-  upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.stroke();
-
-  if (o.door) {
-    ctx.save();
-    ctx.beginPath(); upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.clip();
-    ctx.fillStyle = tier === 3 ? "rgba(220,230,245,.55)" : "rgba(150,105,70,.75)";
-    ctx.fillRect(d.x, d.y, d.w, d.h);
-    ctx.fillStyle = "rgba(255,255,255,.22)";
-    ctx.fillRect(d.x + 6, d.y + 8, d.w - 12, d.h - 30);
-    ctx.restore();
-    ctx.fillStyle = "#d9c9a5";
-    ctx.beginPath(); ctx.arc(d.x + d.w - 9, d.y + d.h * 0.55, 2.4, 0, Math.PI * 2); ctx.fill();
-  }
-
-  if (o.awning && tier === 2) upAwning(ctx, 2, 1);
-  if (o.sign) upSign(ctx, tier, Array.from(upSignText(tier)).length, 0);
-}
-
-function upSignText(tier) {
-  return tier === 2 ? "指尖小铺" : tier === 3 ? "指尖小铺·商场店" : "指尖工作室";
-}
-/* 招牌板 + 逐字出现；glow 0–1 控制光晕 */
-function upSign(ctx, tier, shown, glow) {
-  if (tier === 2) {
-    ctx.fillStyle = "#5c4433";
-    upRR(ctx, 98, 122, 124, 32, 6); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,.10)"; ctx.lineWidth = 1;
-    upRR(ctx, 100, 124, 120, 28, 5); ctx.stroke();
-  } else if (tier === 3) {
-    ctx.fillStyle = "#3d3452";
-    upRR(ctx, 82, 120, 156, 32, 6); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.08)";
-    upRR(ctx, 86, 124, 148, 24, 4); ctx.fill();
-  } else {
-    ctx.fillStyle = "#a98447";
-    upRR(ctx, 92, 196, 136, 28, 4); ctx.fill();
-    ctx.strokeStyle = "rgba(255,240,200,.5)"; ctx.lineWidth = 1;
-    upRR(ctx, 94, 198, 132, 24, 3); ctx.stroke();
-  }
-  if (glow > 0) {
-    const cx = 160, cy = tier === 4 ? 210 : 138;
-    const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, 140);
-    g.addColorStop(0, "rgba(255,226,170," + (0.35 * glow).toFixed(3) + ")");
-    g.addColorStop(1, "rgba(255,226,170,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(cx, cy, 140, 0, Math.PI * 2); ctx.fill();
-  }
-  const text = upSignText(tier);
-  const chars = Array.from(text);
-  const n = Math.max(0, Math.min(chars.length, shown));
-  ctx.fillStyle = upPal(tier).text;
+  const total = chars.length;
+  const n = Math.max(0, Math.min(total, shown));
+  const startX = meta.cx - ((total - 1) * meta.step) / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const fs = tier === 2 ? 20 : tier === 3 ? 14 : 14;
-  ctx.font = '600 ' + fs + 'px "Songti SC","Noto Serif SC",serif';
-  const total = chars.length;
-  const step = Math.min(26, 120 / Math.max(1, total));
-  const startX = 160 - ((total - 1) * step) / 2;
-  const y = tier === 4 ? 210 : (tier === 3 ? 136 : 138);
-  for (let i = 0; i < n; i++) ctx.fillText(chars[i], startX + i * step, y);
+  ctx.font = '600 20px "Songti SC","Noto Serif SC",serif';
+  for (let i = 0; i < n; i++) {
+    const x = startX + i * meta.step;
+    if (tier === 4) {
+      ctx.fillStyle = "#d3b17a"; ctx.fillText(chars[i], x + 0.8, meta.cy + 0.9);
+      ctx.fillStyle = "#463519"; ctx.fillText(chars[i], x, meta.cy);
+    } else {
+      ctx.fillStyle = meta.color; ctx.fillText(chars[i], x, meta.cy);
+    }
+  }
 }
 
-function upLayer(tier, opts) {
+/* 离屏静态层：320×360 逻辑，按 S 倍超采样；招牌 / L2 遮阳棚可按需排除 */
+function upLayer(tier, opts, S) {
+  S = S || 2;
   const c = document.createElement("canvas");
-  c.width = 320; c.height = 360;
-  upShop(c.getContext("2d"), tier, opts);
+  c.width = 320 * S;
+  c.height = 360 * S;
+  const ctx = c.getContext("2d");
+  ctx.scale(S, S);
+  const o = Object.assign({ sign: true, door: true, awning: true }, opts || {});
+  if (tier === 1) upScene1(ctx);
+  else if (tier === 2) { upScene2(ctx); if (o.awning) upAwning(ctx, 2, 1); }
+  else if (tier === 3) upScene3(ctx);
+  else upScene4(ctx);
+  if (o.sign && tier >= 2) upSign(ctx, tier, upSignText(tier).length, 0);
   return c;
 }
 
-function upSilhouette(ctx, x, h) {
-  const y = 300;
+function upSilhouette(ctx, x, baseY, h) {
   ctx.fillStyle = "rgba(90,70,60,.35)";
-  ctx.beginPath(); ctx.arc(x, y - h + h * 0.16, h * 0.17, 0, Math.PI * 2); ctx.fill();
-  upRR(ctx, x - h * 0.16, y - h * 0.82, h * 0.32, h * 0.82, h * 0.16);
+  ctx.beginPath(); ctx.arc(x, baseY - h + h * 0.16, h * 0.17, 0, Math.PI * 2); ctx.fill();
+  upRR(ctx, x - h * 0.16, baseY - h * 0.82, h * 0.32, h * 0.82, h * 0.16);
   ctx.fill();
 }
 
@@ -3255,29 +3699,27 @@ function playUpgrade(tier, onDone) {
   const s = Math.min(W / 360, H / 440);
   const ox = W / 2 - 160 * s, oy = H / 2 - 180 * s;
 
-  const oldCv = upLayer(info.old, { sign: true, door: true, awning: info.old === 1 || info.old === 2 });
-  const bodyCv = upLayer(tier, { sign: false, door: false, awning: false });
+  const oldCv = upLayer(info.old, { sign: true, door: true, awning: info.old === 1 || info.old === 2 }, 2);
+  const bodyCv = upLayer(tier, { sign: false, door: true, awning: false }, 2);
+  const d = upDoorRect(tier);
   const doorCv = document.createElement("canvas");
-  doorCv.width = 56; doorCv.height = 102;
+  doorCv.width = Math.round(d.w * 2);
+  doorCv.height = Math.round(d.h * 2);
   {
     const dc = doorCv.getContext("2d");
-    dc.fillStyle = tier === 3 ? "rgba(220,230,245,.55)" : "rgba(150,105,70,.75)";
-    dc.fillRect(0, 0, 56, 102);
-    dc.fillStyle = "rgba(255,255,255,.22)";
-    dc.fillRect(6, 8, 44, 72);
-    dc.fillStyle = "#d9c9a5";
-    dc.beginPath(); dc.arc(47, 56, 2.4, 0, Math.PI * 2); dc.fill();
-    dc.strokeStyle = upPal(tier).wood; dc.lineWidth = 4;
-    upRR(dc, 2, 2, 52, 98, 3); dc.stroke();
+    dc.scale(2, 2);
+    upDoorLeaf(dc, tier, d.w, d.h);
   }
 
   const dust = [];
-  for (let i = 0; i < 8; i++) dust.push({ x: 80 + Math.random() * 160, y0: 300, r: 1 + Math.random(), ph: Math.random() });
+  for (let i = 0; i < 8; i++) dust.push({ x: 80 + Math.random() * 160, y0: 286, r: 1 + Math.random(), ph: Math.random() });
 
   host.classList.remove("hidden");
   host.style.background = info.bg;
   document.body.classList.add("upgrading");
   const card = $("#upgrade-card"), veil = $("#upgrade-veil");
+  const skipEl = host.querySelector(".up-skip");
+  if (skipEl) skipEl.style.opacity = 0;
   if (card) { card.style.opacity = 0; card.classList.remove("show"); }
   ["#up-tier", "#up-name", "#up-sub"].forEach((sel) => { const el = $(sel); if (el) el.style.opacity = 0; });
   $("#up-tier").textContent = "第 " + tier + " 级";
@@ -3308,7 +3750,7 @@ function playUpgrade(tier, onDone) {
 
   function frame(now) {
     if (state0.done) return;
-    let t = now - state0.start;
+    const t = now - state0.start;
     if (t >= UP_MS) { end(); return; }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3324,7 +3766,7 @@ function playUpgrade(tier, onDone) {
     ctx.rect(-40, -40, 400, 440);
     ctx.clip();
 
-    // 0–1100 旧店面
+    /* 0–1100 旧店面（去饱和、微缩） */
     if (t < 1100) {
       const a = t < 900 ? 1 : Math.max(0, 1 - (t - 900) / 200);
       const sc = t < 600 ? 1 - 0.06 * upEaseInOutQuad(t / 600) : 0.94;
@@ -3333,26 +3775,27 @@ function playUpgrade(tier, onDone) {
       ctx.translate(160, 190);
       ctx.scale(sc, sc);
       ctx.translate(-160, -190);
-      ctx.drawImage(oldCv, 0, 0);
-      ctx.fillStyle = "rgba(247,241,234,.45)"; // 去饱和
+      ctx.drawImage(oldCv, 0, 0, 320, 360);
+      ctx.fillStyle = "rgba(247,241,234,.45)";
       ctx.fillRect(0, 0, 320, 360);
       ctx.restore();
     }
 
-    // 600– 新店面
+    /* 600– 新店面：地面升起 + 墙体长高 */
     if (t >= 600) {
       const gp = Math.min(1, (t - 600) / 500);
-      const groundY = 360 - 60 * upEaseInOutQuad(gp);
-      ctx.fillStyle = tier === 3 ? "#e7e3ee" : tier === 4 ? "#efe8db" : "#efe4d6";
-      ctx.fillRect(-40, groundY, 400, 420);
+      const groundY = 360 - 74 * upEaseInOutQuad(gp);
+      ctx.fillStyle = upGround(tier);
+      ctx.fillRect(-40, groundY, 400, 440 - groundY);
 
       const wp = Math.min(1, (t - 600) / 700);
-      const wallH = 184 * upEaseOutCubic(wp);
+      const wallH = (286 - upBodyTop(tier)) * upEaseOutCubic(wp);
+      const clipTop = Math.min(groundY, 286 - wallH);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 300 - wallH, 320, wallH + 80);
+      ctx.rect(-40, clipTop, 400, 440);
       ctx.clip();
-      ctx.drawImage(bodyCv, 0, 0);
+      ctx.drawImage(bodyCv, 0, 0, 320, 360);
       ctx.restore();
 
       if (tier === 2) {
@@ -3360,46 +3803,52 @@ function playUpgrade(tier, onDone) {
         upAwning(ctx, 2, 0.4 + 0.6 * upEaseOutBack(ap));
       }
 
-      // 招牌：1700 起落下，逐字出现
-      if (t >= 1700) {
-        const dp = Math.min(1, (t - 1700) / 350);
-        const off = -90 * (1 - upEaseOutCubic(dp));
-        const charsShown = Math.floor(Math.max(0, t - 2050) / 70);
-        const glow = Math.max(0, Math.min(1, (t - 2050) / 350)) * (1 - Math.max(0, Math.min(1, (t - 2400) / 400)));
-        ctx.save();
-        ctx.translate(0, off);
-        upSign(ctx, tier, Math.min(9, charsShown), glow);
-        ctx.restore();
-      }
-
-      // 门 2400–2700 打开，暖光溢出
+      /* 门 2400–2700 打开，暖光溢出 */
       if (t >= 2400) {
         const dp = Math.min(1, (t - 2400) / 300);
         const ang = (-75 * Math.PI / 180) * upEaseOutCubic(dp);
-        const d = upDoorRect();
+        /* 门内：先盖住关着的门叶 */
         ctx.save();
-        ctx.beginPath();
-        upRR(ctx, d.x, d.y, d.w, d.h, 3);
+        upRR(ctx, d.x, d.y, d.w, d.h, 2);
+        ctx.clip();
+        const dg = ctx.createLinearGradient(0, d.y, 0, d.y + d.h);
+        dg.addColorStop(0, "#ffe9c4");
+        dg.addColorStop(1, "#ffcf8e");
+        ctx.fillStyle = dg;
+        ctx.fillRect(d.x, d.y, d.w, d.h);
+        ctx.fillStyle = "rgba(120,80,50,.16)";
+        ctx.fillRect(d.x, d.y + d.h * 0.62, d.w, d.h * 0.38);
+        ctx.fillStyle = "rgba(107,74,54,.10)";
+        ctx.fillRect(d.x + d.w * 0.12, d.y + d.h * 0.30, d.w * 0.76, 2);
+        ctx.fillRect(d.x + d.w * 0.12, d.y + d.h * 0.46, d.w * 0.76, 2);
+        ctx.restore();
+        /* 门叶绕左边缘开 −75° */
+        ctx.save();
+        upRR(ctx, d.x, d.y, d.w, d.h, 2);
         ctx.clip();
         ctx.translate(d.x, d.y);
-        ctx.scale(Math.cos(ang), 1);
-        ctx.drawImage(doorCv, 0, 0);
+        ctx.scale(Math.max(0.08, Math.cos(ang)), 1);
+        ctx.drawImage(doorCv, 0, 0, d.w, d.h);
         ctx.restore();
-        // 门内暖光三角
+        /* 暖光三角 */
         const gp2 = upEaseOutCubic(dp);
-        ctx.fillStyle = "rgba(255,214,150," + (0.35 * gp2).toFixed(3) + ")";
+        const lg = ctx.createLinearGradient(0, d.y + d.h, 0, Math.min(360, d.y + d.h + 34));
+        lg.addColorStop(0, "rgba(255,214,150," + (0.46 * gp2).toFixed(3) + ")");
+        lg.addColorStop(1, "rgba(255,214,150,0)");
+        ctx.fillStyle = lg;
         ctx.beginPath();
-        ctx.moveTo(d.x + 4, d.y + d.h);
-        ctx.lineTo(d.x + 8, d.y + 6);
-        ctx.lineTo(d.x + 150 * gp2, d.y + d.h);
-        ctx.closePath();
-        ctx.fill();
-        // 两个客人剪影从右边缘走进来
+        ctx.moveTo(d.x + 2, d.y + d.h);
+        ctx.lineTo(d.x + d.w - 2, d.y + d.h);
+        ctx.lineTo(d.x + d.w + 34, d.y + d.h + 34);
+        ctx.lineTo(d.x - 34, d.y + d.h + 34);
+        ctx.closePath(); ctx.fill();
+        /* 两个客人剪影从右走进门 */
         const ip = Math.max(0, Math.min(1, (t - 2450) / 500));
-        const ex = 340 - 180 * upEaseInOutQuad(ip);
-        upSilhouette(ctx, ex, 56);
-        upSilhouette(ctx, ex + 26, 48);
-        // 8 个尘埃点上浮
+        const target = d.x + d.w / 2;
+        const ex = 340 - (340 - target) * upEaseInOutQuad(ip);
+        upSilhouette(ctx, ex, 286, 56);
+        upSilhouette(ctx, ex + 26, 286, 48);
+        /* 8 个尘埃点上浮 */
         dust.forEach((dd) => {
           const dp2 = Math.max(0, Math.min(1, (t - 2450) / 1800));
           if (dp2 <= 0) return;
@@ -3410,10 +3859,25 @@ function playUpgrade(tier, onDone) {
           ctx.globalAlpha = 1;
         });
       }
+
+      /* 招牌最后画：1700 起落下，逐字出现（压住灯箱下的门洞） */
+      if (t >= 1700) {
+        const dp = Math.min(1, (t - 1700) / 350);
+        const off = -90 * (1 - upEaseOutCubic(dp));
+        const charsShown = Math.floor(Math.max(0, t - 2050) / 70);
+        const glow = Math.max(0, Math.min(1, (t - 2050) / 350)) * (1 - Math.max(0, Math.min(1, (t - 2400) / 400)));
+        ctx.save();
+        ctx.translate(0, off);
+        upSign(ctx, tier, Math.min(upSignText(tier).length, charsShown), glow);
+        ctx.restore();
+      }
     }
     ctx.restore();
 
-    // 标题卡（DOM）：3100 起
+    /* 轻点跳过：800ms 后淡入（策划案 §5） */
+    if (skipEl) skipEl.style.opacity = t >= UP_SKIP_AT ? "1" : "0";
+
+    /* 标题卡（DOM）：3100 起 */
     if (t >= 3100) {
       const vp = Math.min(1, (t - 3100) / 200);
       if (veil) veil.style.opacity = (0.55 * vp).toFixed(3);
@@ -3561,6 +4025,7 @@ window.__nail = {
   getUpAnim: () => (upAnim ? { start: upAnim.start, t: performance.now() - upAnim.start } : null),
   setUpgradeInstant: (v) => { upInstant = !!v; },
   playUpgrade,
+  upLayer, upSign, upSignText, upDoorRect,
   nextOrder: () => { $("#next").onclick(); },
   refreshHome,
   paintTopBar,
