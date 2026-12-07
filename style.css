@@ -260,11 +260,11 @@ body.sheet-open .pick-hint{opacity:0}
 
 /* ---------- 店铺成长线：顶栏第二行 / 标签 / 四级主题 ---------- */
 .shop-row{display:flex;align-items:center;gap:8px;height:20px;margin:-6px 0 8px;font-size:10.5px;line-height:1}
-.tier-pill{flex:none;background:var(--rose-soft);color:var(--rose);border-radius:999px;padding:2px 8px;line-height:14px;font-weight:600;letter-spacing:.04em}
+.tier-pill{flex:none;background:var(--rose-soft);color:#5c4433;border-radius:999px;padding:2px 8px;line-height:14px;font-weight:600;letter-spacing:.04em}
 .shop-prog{flex:1;height:3px;background:#ece2d8;border-radius:2px;overflow:hidden;min-width:40px}
 .shop-prog i{display:block;height:100%;width:0;background:var(--rose);border-radius:2px;transition:width .3s ease}
 .shop-gap{flex:none;color:var(--muted);white-space:nowrap}
-.cust-tag{font-size:10px;color:#a9574a;background:#f9e9e6;border-radius:999px;padding:1px 6px;line-height:14px;white-space:nowrap}
+.cust-tag{font-size:10px;color:#9b4638;background:#f9e9e6;border-radius:999px;padding:1px 6px;line-height:14px;white-space:nowrap}
 .res-tag{font-size:10.5px;color:#a9574a;margin-top:5px}
 .home-next{text-align:center;font-size:12px;color:var(--muted);margin:-2px 0 -2px}
 .decor-lock{font-size:11px;color:var(--muted);margin:10px 0 0;text-align:center}
@@ -278,7 +278,7 @@ body.upgrading{overflow:hidden}
 .upgrade canvas{position:absolute;inset:0;display:block}
 .up-veil{position:absolute;inset:0;background:#f7f1ea;opacity:0;pointer-events:none}
 .up-card{position:absolute;left:0;right:0;top:24%;text-align:center;opacity:0;pointer-events:none;padding:0 24px}
-.up-tier{font-size:12px;letter-spacing:.3em;color:#8a6a4f;font-weight:600}
+.up-tier{font-size:12px;letter-spacing:.3em;color:#7d5c3c;font-weight:600}
 .up-name{font-family:"Songti SC","Noto Serif SC",Georgia,serif;font-size:34px;font-weight:600;margin:10px 0 12px;color:#2b211b;letter-spacing:.06em}
 .up-sub{font-size:14px;color:#6b5f55;line-height:1.7}
-.up-skip{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:#8f8072;letter-spacing:.16em}
+.up-skip{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:#6b5f55;letter-spacing:.16em}
