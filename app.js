@@ -1706,6 +1706,22 @@ function renderHand() {
   }
 }
 
+/* 矮屏上「手」可能一屏放不下：把画面滚到最低那只甲刚好落在工具条上方，
+   避免拇指（第一只常指）整只藏在工具条后面；掌根以下的空白不必滚进来 */
+function ensureHandVisible() {
+  if (state.screen !== "play") return;
+  const cv = $("#hand"), dock = $("#dock");
+  if (!cv || !dock) return;
+  const b = cv.getBoundingClientRect(), d = dock.getBoundingClientRect();
+  const scale = (b.width || 1) / IMG_W;
+  let low = 0;
+  NAILS.forEach((n) => { low = Math.max(low, (n.cy + n.h * 0.55) * scale); });
+  const nailBottom = b.top + low;
+  if (nailBottom > d.top - 4) {
+    window.scrollTo(0, Math.max(0, Math.round((window.scrollY || 0) + nailBottom - (d.top - 8))));
+  }
+}
+
 let rafPending = false;
 function scheduleRender() {
   if (rafPending) return;
@@ -2324,6 +2340,7 @@ function startOrder() {
   show("play");
   renderRef();
   renderHand();
+  ensureHandVisible();
   syncTools();
   refreshHints();
   syncHintChip();
@@ -2346,6 +2363,7 @@ function startFree() {
   $("#money").textContent = `¥${state.total}`;
   show("play");
   renderHand();
+  ensureHandVisible();
   syncTools();
   refreshHints();
   syncHintChip();

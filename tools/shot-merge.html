@@ -137,7 +137,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       " | hint " + (hintEl ? hintEl.getBoundingClientRect().height.toFixed(1) : "-") +
       " | scrollW " + d.documentElement.scrollWidth +
       " | resL " + (resL ? r2(resL) : "-") + " resR " + (resR ? r2(resR) : "-") +
-      " | hand " + r2(d.querySelector("#hand"));
+      " | hand " + r2(d.querySelector("#hand")) +
+      " | handY " + (() => { const b = d.querySelector("#hand").getBoundingClientRect(); return b.top.toFixed(1) + "-" + b.bottom.toFixed(1); })() +
+      " | wrapY " + (() => { const b = d.querySelector(".hand-wrap").getBoundingClientRect(); return b.top.toFixed(1); })() +
+      " | dockY " + (() => { const b = d.querySelector("#dock").getBoundingClientRect(); return b.top.toFixed(1); })() +
+      " | scrollY " + (d.defaultView.scrollY || 0).toFixed(0) +
+      " | vh " + d.defaultView.innerHeight;
   }
   document.title = "SHOT " + mode + (window.__diag || "") + meter;
 })();
