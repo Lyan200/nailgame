@@ -1,5 +1,5 @@
 /* 指尖小铺 · 美甲屋
-   纯前端：手和指甲全部用 Canvas 画出来，没有任何外部图片素材。 */
+   手是 hand.png（像素画风底图），指甲用 Canvas 涂在上面。 */
 
 /* ================= 数据 ================= */
 
@@ -38,32 +38,23 @@ const CUSTOMERS = ["小雨", "阿棠", "圆圆", "南南", "小满", "露姐", "
 
 /* ================= 画布常量 ================= */
 
-const IMG_W = 600, IMG_H = 902;
+const IMG_W = 638, IMG_H = 1051;
 
-/* 手指骨架：tip 指尖点、base 指根点、wt/wb 指尖与指根半径 */
-const FINGERS = [
-  { d: 0, name: "拇指",   rot: -0.95,  tip: [ 50, 366], base: [230, 520], wt: 26, wb: 40 },
-  { d: 1, name: "食指",   rot: -0.09,  tip: [185, 100], base: [212, 400], wt: 22, wb: 31 },
-  { d: 2, name: "中指",   rot:  0.01,  tip: [331,  50], base: [334, 380], wt: 23, wb: 33 },
-  { d: 3, name: "无名指", rot:  0.066, tip: [462, 100], base: [442, 400], wt: 22, wb: 31 },
-  { d: 4, name: "小指",   rot:  0.117, tip: [552, 204], base: [522, 458], wt: 17, wb: 23 },
-];
-
-/* 五片甲的甲心、宽高与倾角（弧度） */
+/* 底图 hand.png 里量出来的五片甲：甲心、宽高与倾角（弧度） */
 const NAILS = [
-  { d: 0, name: "拇指",   cx:  82, cy: 392, w: 38, h: 72, rot: -0.95 },
-  { d: 1, name: "食指",   cx: 189, cy: 141, w: 38, h: 74, rot: -0.09 },
-  { d: 2, name: "中指",   cx: 331, cy:  91, w: 40, h: 82, rot:  0.01 },
-  { d: 3, name: "无名指", cx: 459, cy: 142, w: 38, h: 76, rot:  0.066 },
-  { d: 4, name: "小指",   cx: 548, cy: 241, w: 32, h: 66, rot:  0.117 },
+  { d: 0, name: "拇指",   cx:  41, cy: 417, w: 35, h: 82, rot: -0.502 },
+  { d: 1, name: "食指",   cx: 210, cy:  99, w: 40, h: 75, rot: -0.092 },
+  { d: 2, name: "中指",   cx: 357, cy:  57, w: 44, h: 81, rot:  0.000 },
+  { d: 3, name: "无名指", cx: 484, cy: 126, w: 40, h: 75, rot:  0.096 },
+  { d: 4, name: "小指",   cx: 605, cy: 271, w: 32, h: 65, rot:  0.297 },
 ];
 
-const SKIN = {
-  light: "#ffefe3",
-  base:  "#f8d8c4",
-  mid:   "#f2c9b1",
-  dark:  "#e2ab90",
-};
+/* 底图 */
+const HAND_IMG = new Image();
+let handReady = false;
+HAND_IMG.onload = () => { handReady = true; redrawAll(); };
+HAND_IMG.onerror = () => { handReady = false; };
+HAND_IMG.src = "hand.png";
 
 /* ================= 颜色工具 ================= */
 
@@ -91,18 +82,6 @@ function mulberry32(a) {
 
 /* ================= 画手 ================= */
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
-  const rr = Array.isArray(r) ? r[0] : r;
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
-}
-
 /* 指甲（方圆形）：甲根圆，甲尖略方，比老版窄一截、长一截 */
 function nailPath(ctx, cx, cy, w, h) {
   const top = cy - h / 2, bot = cy + h / 2;
@@ -120,316 +99,6 @@ function nailPath(ctx, cx, cy, w, h) {
   ctx.closePath();
 }
 
-/* ================= 画手：一条完整轮廓的卡通手 ================= */
-
-/* 手指的四个角点：TL/TR 指尖两侧，BL/BR 指根两侧 */
-function fingerFrame(f) {
-  const [tx, ty] = f.tip, [bx, by] = f.base;
-  const dx = bx - tx, dy = by - ty, L = Math.hypot(dx, dy);
-  const ux = dx / L, uy = dy / L;   // 指尖 → 指根
-  const nx = -uy, ny = ux;          // 左手法线
-  return {
-    tx, ty, bx, by, L, ux, uy, nx, ny, r: f.wt,
-    TL: [tx + nx * f.wt, ty + ny * f.wt],
-    TR: [tx - nx * f.wt, ty - ny * f.wt],
-    BL: [bx + nx * f.wb, by + ny * f.wb],
-    BR: [bx - nx * f.wb, by - ny * f.wb],
-  };
-}
-
-/* 沿左边缘：指根 → 指尖 */
-function upSide(p, f) {
-  const { BL, TL, L, ux, uy, nx, ny } = f;
-  p.bezierCurveTo(
-    BL[0] - ux * L * 0.30 + nx * 2.5, BL[1] - uy * L * 0.30 + ny * 2.5,
-    TL[0] + ux * L * 0.24 + nx * 2.5, TL[1] + uy * L * 0.24 + ny * 2.5,
-    TL[0], TL[1]
-  );
-}
-
-/* 指尖：左 → 右，圆润略扁 */
-function tipArc(p, f) {
-  const { tx, ty, ux, uy, nx, ny, r, TR } = f;
-  p.bezierCurveTo(
-    tx - ux * r * 1.32 + nx * r * 0.30, ty - uy * r * 1.32 + ny * r * 0.30,
-    tx - ux * r * 1.32 - nx * r * 0.30, ty - uy * r * 1.32 - ny * r * 0.30,
-    TR[0], TR[1]
-  );
-}
-
-/* 沿右边缘：指尖 → 指根 */
-function downSide(p, f) {
-  const { BR, TR, L, ux, uy, nx, ny } = f;
-  p.bezierCurveTo(
-    TR[0] + ux * L * 0.24 - nx * 2.5, TR[1] + uy * L * 0.24 - ny * 2.5,
-    BR[0] - ux * L * 0.30 - nx * 2.5, BR[1] - uy * L * 0.30 - ny * 2.5,
-    BR[0], BR[1]
-  );
-}
-
-/* 两指之间的骨缝，向下兜一个圆滑的弧 */
-function web(p, from, notch, to) {
-  p.quadraticCurveTo(
-    (from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 22,
-    to[0], to[1]
-  );
-}
-
-/* 整只手的轮廓：手腕左 → 拇指 → 四指 → 手腕右 */
-function handPath() {
-  const thb = fingerFrame(FINGERS[0]);
-  const idx = fingerFrame(FINGERS[1]);
-  const mid = fingerFrame(FINGERS[2]);
-  const rng = fingerFrame(FINGERS[3]);
-  const pky = fingerFrame(FINGERS[4]);
-
-  const p = new Path2D();
-  p.moveTo(262, 806);
-
-  // 手掌左缘
-  p.bezierCurveTo(212, 752, 186, 674, 166, 606);
-
-  // 拇指外侧 → 指尖
-  p.bezierCurveTo(150, 540, 70, 455, thb.TL[0], thb.TL[1]);
-  tipArc(p, thb);
-
-  // 拇指内侧 → 虎口
-  p.bezierCurveTo(96, 372, 140, 420, 172, 455);
-  p.quadraticCurveTo(176, 418, idx.BL[0], idx.BL[1]);
-
-  // 食指
-  upSide(p, idx); tipArc(p, idx); downSide(p, idx);
-  web(p, idx.BR, [268, 400], mid.BL);
-
-  // 中指
-  upSide(p, mid); tipArc(p, mid); downSide(p, mid);
-  web(p, mid.BR, [398, 396], rng.BL);
-
-  // 无名指
-  upSide(p, rng); tipArc(p, rng); downSide(p, rng);
-  web(p, rng.BR, [492, 432], pky.BL);
-
-  // 小指
-  upSide(p, pky); tipArc(p, pky); downSide(p, pky);
-
-  // 小指外侧 → 手掌右缘 → 手腕
-  p.bezierCurveTo(540, 520, 506, 622, 458, 712);
-  p.bezierCurveTo(432, 754, 414, 782, 398, 806);
-
-  p.closePath();
-  return p;
-}
-
-/* 每根手指的圆柱感：只裁在这根手指的柱体里，两边渐隐 */
-function shadeFinger(ctx, f) {
-  const { tx, ty, bx, by, L, ux, uy, nx, ny } = f;
-  const mx = (tx + bx) / 2, my = (ty + by) / 2;
-  const R = Math.max(f.r, f.wb) * 1.16;
-  const halfW = Math.hypot(f.TL[0] - tx, f.TL[1] - ty);
-
-  // 柱体：沿手指的胶囊
-  const cap = new Path2D();
-  const r = R;
-  cap.moveTo(tx + nx * r, ty + ny * r);
-  cap.bezierCurveTo(
-    tx + nx * r - ux * L * 0.45, ty + ny * r - uy * L * 0.45,
-    bx + nx * r + ux * L * 0.35, by + ny * r + uy * L * 0.35,
-    bx + nx * r, by + ny * r
-  );
-  cap.lineTo(bx - nx * r, by - ny * r);
-  cap.bezierCurveTo(
-    bx - nx * r + ux * L * 0.35, by - ny * r + uy * L * 0.35,
-    tx - nx * r - ux * L * 0.45, ty - ny * r - uy * L * 0.45,
-    tx - nx * r, ty - ny * r
-  );
-  cap.bezierCurveTo(
-    tx - nx * r - ux * r * 1.3, ty - ny * r - uy * r * 1.3,
-    tx + nx * r - ux * r * 1.3, ty + ny * r - uy * r * 1.3,
-    tx + nx * r, ty + ny * r
-  );
-  cap.closePath();
-
-  ctx.save();
-  ctx.clip(cap);
-  const g = ctx.createLinearGradient(
-    mx + nx * halfW, my + ny * halfW,
-    mx - nx * halfW, my - ny * halfW
-  );
-  g.addColorStop(0, "rgba(255,255,255,.24)");
-  g.addColorStop(0.30, "rgba(255,255,255,0)");
-  g.addColorStop(0.66, "rgba(214,146,118,0)");
-  g.addColorStop(0.88, "rgba(198,124,98,.10)");
-  g.addColorStop(1, "rgba(190,112,88,.20)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, IMG_W, IMG_H);
-  ctx.restore();
-}
-
-/* 指节与指缝的淡阴影 */
-function fingerDetails(ctx) {
-  FINGERS.forEach((f) => {
-    const fr = fingerFrame(f);
-    const { tx, ty, bx, by, L, ux, uy, r } = fr;
-
-    // 指根关节的软阴影
-    const kx = bx - ux * L * 0.10, ky = by - uy * L * 0.10;
-    ctx.save();
-    ctx.translate(kx, ky);
-    ctx.rotate(Math.atan2(uy, ux) - Math.PI / 2);
-    const kg = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 2.1);
-    kg.addColorStop(0, "rgba(199,126,100,.07)");
-    kg.addColorStop(1, "rgba(199,126,100,0)");
-    ctx.fillStyle = kg;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 1.9, r * 1.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 第一指节的浅褶
-    ctx.save();
-    const jx = tx + ux * L * 0.46, jy = ty + uy * L * 0.46;
-    ctx.translate(jx, jy);
-    ctx.rotate(Math.atan2(uy, ux) - Math.PI / 2);
-    ctx.strokeStyle = "rgba(196,122,98,.12)";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 0.60, r * 0.22, 0, 0.12 * Math.PI, 0.88 * Math.PI);
-    ctx.stroke();
-    ctx.restore();
-  });
-}
-
-/* 袖口：白色内衬 + 浅蓝毛衣 */
-function drawSleeve(ctx) {
-  // 白色内衬
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(228, 754);
-  ctx.bezierCurveTo(234, 736, 264, 728, 316, 728);
-  ctx.bezierCurveTo(368, 728, 398, 736, 404, 754);
-  ctx.lineTo(412, 902);
-  ctx.lineTo(220, 902);
-  ctx.closePath();
-  const wg = ctx.createLinearGradient(230, 732, 400, 902);
-  wg.addColorStop(0, "#ffffff");
-  wg.addColorStop(0.45, "#f3f5f3");
-  wg.addColorStop(1, "#dfe6e4");
-  ctx.fillStyle = wg;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(150,165,165,.28)";
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  ctx.clip();
-  ctx.strokeStyle = "rgba(160,175,175,.20)";
-  ctx.lineWidth = 2;
-  for (let x = 236; x < 412; x += 15) {
-    ctx.beginPath();
-    ctx.moveTo(x, 730);
-    ctx.lineTo(x + 4, 902);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // 蓝色毛衣
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(206, 786);
-  ctx.bezierCurveTo(214, 772, 254, 766, 306, 766);
-  ctx.bezierCurveTo(354, 766, 390, 772, 400, 786);
-  ctx.lineTo(414, 902);
-  ctx.lineTo(196, 902);
-  ctx.closePath();
-  const bg = ctx.createLinearGradient(210, 766, 400, 902);
-  bg.addColorStop(0, "#d2e2e3");
-  bg.addColorStop(0.55, "#bcd2d4");
-  bg.addColorStop(1, "#a6bec1");
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(118,144,147,.32)";
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-
-  ctx.clip();
-  ctx.strokeStyle = "rgba(255,255,255,.24)";
-  ctx.lineWidth = 2;
-  for (let x = 200; x < 414; x += 16) {
-    ctx.beginPath();
-    ctx.moveTo(x, 766);
-    ctx.lineTo(x + 6, 902);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "rgba(112,138,141,.14)";
-  for (let x = 208; x < 414; x += 16) {
-    ctx.beginPath();
-    ctx.moveTo(x, 766);
-    ctx.lineTo(x + 6, 902);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawBackOfHand(ctx) {
-  const path = handPath();
-
-  // 皮肤
-  const g = ctx.createLinearGradient(180, 70, 470, 780);
-  g.addColorStop(0, SKIN.light);
-  g.addColorStop(0.38, SKIN.base);
-  g.addColorStop(1, SKIN.mid);
-  ctx.fillStyle = g;
-  ctx.fill(path);
-
-  ctx.save();
-  ctx.clip(path);
-
-  // 左上柔光
-  const hl = ctx.createLinearGradient(110, 40, 440, 580);
-  hl.addColorStop(0, "rgba(255,255,255,.46)");
-  hl.addColorStop(0.40, "rgba(255,255,255,.06)");
-  hl.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = hl;
-  ctx.fillRect(0, 0, IMG_W, IMG_H);
-
-  // 右侧收暗
-  const sh = ctx.createLinearGradient(530, 300, 450, 800);
-  sh.addColorStop(0, "rgba(202,132,106,.16)");
-  sh.addColorStop(1, "rgba(202,132,106,0)");
-  ctx.fillStyle = sh;
-  ctx.fillRect(0, 0, IMG_W, IMG_H);
-
-  // 手背靠近指节处稍暗，手腕稍亮
-  const palm = ctx.createLinearGradient(300, 400, 300, 800);
-  palm.addColorStop(0, "rgba(204,134,108,.10)");
-  palm.addColorStop(0.45, "rgba(204,134,108,0)");
-  palm.addColorStop(1, "rgba(255,255,255,.12)");
-  ctx.fillStyle = palm;
-  ctx.fillRect(0, 0, IMG_W, IMG_H);
-
-  const frames = FINGERS.map(fingerFrame);
-  frames.forEach((f) => shadeFinger(ctx, f));
-
-  // 手背上的指骨走向
-  ctx.strokeStyle = "rgba(198,128,104,.08)";
-  ctx.lineWidth = 4;
-  ctx.lineCap = "round";
-  [[262, 440, 250, 640], [320, 418, 314, 660], [382, 424, 396, 646]].forEach(([x1, y1, x2, y2]) => {
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.quadraticCurveTo((x1 + x2) / 2 + 6, (y1 + y2) / 2, x2, y2);
-    ctx.stroke();
-  });
-
-  fingerDetails(ctx);
-  ctx.restore();
-
-  // 卡通描边
-  ctx.strokeStyle = "rgba(190,124,98,.50)";
-  ctx.lineWidth = 2;
-  ctx.lineJoin = "round";
-  ctx.stroke(path);
-}
-
 function drawHand(canvas, design, opts = {}) {
   const sel = opts.selected === undefined ? -1 : opts.selected;
   const wrap = opts.width || 340;
@@ -442,52 +111,98 @@ function drawHand(canvas, design, opts = {}) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
   ctx.clearRect(0, 0, IMG_W, IMG_H);
-  drawSleeve(ctx);
-  drawBackOfHand(ctx);
+  if (handReady) {
+    ctx.drawImage(HAND_IMG, 0, 0, IMG_W, IMG_H);
+  } else {
+    // 底图还没加载完：先铺一块淡肤色的底，避免闪空白
+    ctx.fillStyle = "#f8d8c4";
+    ctx.fillRect(0, 0, IMG_W, IMG_H);
+  }
   NAILS.forEach((n) => paintReal(ctx, n, design[n.d], n.d === sel));
 }
 
-/* 在真甲上涂：先按甲形裁切，再上色、样式、装饰、光泽 */
+/* 甲床蒙版：从底图里抠出来的五片指甲，涂色都按它裁切 */
+const MASK_IMG = new Image();
+let maskReady = false;
+MASK_IMG.onload = () => { maskReady = true; redrawAll(); };
+MASK_IMG.src = "nails_mask.png";
+
+let scratch = null;
+function scratchCtx() {
+  if (!scratch) {
+    scratch = document.createElement("canvas");
+    scratch.width = IMG_W;
+    scratch.height = IMG_H;
+  }
+  return scratch.getContext("2d");
+}
+
+/* 在真甲上涂：先离屏画甲，再用蒙版裁成甲床形状，贴回手上 */
 function paintReal(ctx, n, cfg, active) {
   const bare = cfg.color === "bare";
-  const w = n.w * 0.97, h = n.h * 0.97;
 
-  ctx.save();
-  ctx.translate(n.cx, n.cy);
-  ctx.rotate(n.rot);
+  if (!bare && maskReady) {
+    const size = Math.ceil(Math.max(n.w, n.h) * 1.7);
+    const ox = Math.round(n.cx - size / 2), oy = Math.round(n.cy - size / 2);
+    const o = scratchCtx();
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalCompositeOperation = "source-over";
+    o.clearRect(ox, oy, size, size);
 
-  ctx.save();
-  nailPath(ctx, 0, 0, w, h);
-  ctx.clip();
+    o.save();
+    o.translate(n.cx, n.cy);
+    o.rotate(n.rot);
+    paintNailArt(o, n.w, n.h, cfg, n.d * 977 + 13);
+    o.restore();
 
-  if (!bare) {
-    const col = (COLOR_MAP[cfg.color] || COLORS[0]).hex;
-
-    // 底色：留一点真甲本身的质感
-    ctx.globalAlpha = 0.90;
-    const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-    g.addColorStop(0, shade(col, 0.12));
-    g.addColorStop(0.30, col);
-    g.addColorStop(0.84, shade(col, -0.08));
-    g.addColorStop(1, shade(col, -0.26));
-    ctx.fillStyle = g;
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.globalAlpha = 1;
-
-    // 甲面弧：两侧收暗
-    const vg = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-    vg.addColorStop(0, "rgba(46,20,14,.28)");
-    vg.addColorStop(0.17, "rgba(46,20,14,0)");
-    vg.addColorStop(0.83, "rgba(46,20,14,0)");
-    vg.addColorStop(1, "rgba(46,20,14,.30)");
-    ctx.fillStyle = vg;
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-
-    paintFinish(ctx, 0, 0, w, h, cfg, n.d * 977 + 13);
-    paintDecor(ctx, 0, 0, w, h, cfg);
+    o.globalCompositeOperation = "destination-in";
+    o.drawImage(MASK_IMG, ox, oy, size, size, ox, oy, size, size);
+    o.globalCompositeOperation = "source-over";
+    ctx.drawImage(scratch, ox, oy, size, size, ox, oy, size, size);
   }
 
-  // 甲面高光（素甲也有）
+  if (active) {
+    ctx.save();
+    ctx.translate(n.cx, n.cy);
+    ctx.rotate(n.rot);
+    ctx.scale(1.16, 1.10);
+    nailPath(ctx, 0, 0, n.w, n.h);
+    ctx.strokeStyle = "rgba(176,86,106,.9)";
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* 一片甲的画法：底色、样式、装饰、高光（坐标在甲心） */
+function paintNailArt(ctx, w, h, cfg, seed) {
+  const col = (COLOR_MAP[cfg.color] || COLORS[0]).hex;
+
+  // 底色：留一点真甲本身的质感
+  ctx.globalAlpha = 0.90;
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  g.addColorStop(0, shade(col, 0.12));
+  g.addColorStop(0.30, col);
+  g.addColorStop(0.84, shade(col, -0.08));
+  g.addColorStop(1, shade(col, -0.26));
+  ctx.fillStyle = g;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.globalAlpha = 1;
+
+  // 甲面弧：两侧收暗
+  const vg = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  vg.addColorStop(0, "rgba(46,20,14,.28)");
+  vg.addColorStop(0.17, "rgba(46,20,14,0)");
+  vg.addColorStop(0.83, "rgba(46,20,14,0)");
+  vg.addColorStop(1, "rgba(46,20,14,.30)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+
+  paintFinish(ctx, 0, 0, w, h, cfg, seed);
+  paintDecor(ctx, 0, 0, w, h, cfg);
+
+  // 甲面高光
   const lg = ctx.createLinearGradient(-w * 0.4, -h * 0.5, w * 0.12, h * 0.42);
   lg.addColorStop(0, "rgba(255,255,255,.58)");
   lg.addColorStop(0.42, "rgba(255,255,255,.07)");
@@ -504,26 +219,6 @@ function paintReal(ctx, n, cfg, active) {
   cg.addColorStop(1, "rgba(84,44,32,.26)");
   ctx.fillStyle = cg;
   ctx.fillRect(-w / 2, h * 0.5 - h * 0.18, w, h * 0.18);
-  ctx.restore();
-
-  // 甲边
-  nailPath(ctx, 0, 0, w, h);
-  ctx.strokeStyle = "rgba(58,28,20,.20)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  if (active) {
-    ctx.save();
-    ctx.scale(1.18, 1.12);
-    nailPath(ctx, 0, 0, w, h);
-    ctx.strokeStyle = "rgba(176,86,106,.9)";
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([6, 4]);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  ctx.restore();
 }
 
 /* 样式：纯色 / 法式 / 渐变 / 细闪（坐标都在甲心） */
@@ -718,6 +413,17 @@ const state = {
   picked: null,
 };
 
+/* 封面上那只手：先做好一套样板甲，比空白好看 */
+function coverDesign() {
+  return [
+    { color: "rose",   finish: "french",  decor: "none"   },
+    { color: "rose",   finish: "french",  decor: "none"   },
+    { color: "rose",   finish: "french",  decor: "none"   },
+    { color: "rose",   finish: "solid",   decor: "pearl"  },
+    { color: "rose",   finish: "french",  decor: "none"   },
+  ];
+}
+
 const blank = () =>
   Array.from({ length: 5 }, () => ({ color: "bare", finish: "solid", decor: "none" }));
 
@@ -756,7 +462,7 @@ function redrawAll() {
     drawHand($("#res-yours"), state.design, { width: 140 });
     drawHand($("#res-target"), state.order.design, { width: 140 });
   } else if (state.screen === "home") {
-    drawHand($("#home-hand"), blank(), { width: homeWidth() });
+    drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   }
 }
 
@@ -1028,7 +734,7 @@ $$(".tchip").forEach((el) => {
 });
 
 window.addEventListener("load", () => {
-  if (state.screen === "home") drawHand($("#home-hand"), blank(), { width: homeWidth() });
+  if (state.screen === "home") drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   else if (state.screen === "play" && state.design) renderHand();
 });
 
@@ -1037,7 +743,7 @@ window.addEventListener("resize", () => {
     renderHand();
     if (state.order) renderRef();
   } else if (state.screen === "home") {
-    drawHand($("#home-hand"), blank(), { width: homeWidth() });
+    drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   }
 });
 
@@ -1051,6 +757,6 @@ function refreshHome() {
     : "今天还没开门";
 }
 
-drawHand($("#home-hand"), blank(), { width: homeWidth() });
+drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
 refreshHome();
 buildTools();
