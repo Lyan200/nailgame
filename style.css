@@ -222,3 +222,29 @@ h1{
 .hand-wrap{margin:0 0 4px}
 
 @media (max-width:340px){#undo,#clear{font-size:0;padding:11px 0}#undo::after{content:"撤";font-size:11px}#clear::after{content:"重";font-size:11px}}
+
+/* ---------- v1 收尾：客人台词 / 提示分层 / 首单引导 ---------- */
+.cust-line{
+  margin:8px 1px 0;font-size:12.5px;line-height:1.6;color:#8a7d72;
+  font-family:"Songti SC","Noto Serif SC",Georgia,serif;
+}
+.cust-line:empty{display:none}
+#hint{line-height:1.55}
+.hint-row b{display:flex;align-items:center;gap:4px}
+.hint-row .idx{
+  font-style:normal;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:15px;height:15px;border-radius:50%;background:#f3ece5;color:#a89b8f;font-size:9.5px;
+}
+.hint-row.done .idx{background:#dfeadf;color:#4c7a44}
+/* 「交货」键在五只都做好后轻微脉冲 */
+@keyframes ctaPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(176,86,106,0)}
+  50%{box-shadow:0 0 0 6px rgba(176,86,106,.22)}
+}
+.dock-btn.cta.pulse{animation:ctaPulse 1.2s ease-in-out infinite}
+/* 首单第②步：正确色号圈一圈 */
+@keyframes swGuide{
+  0%,100%{box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(176,86,106,.55)}
+  50%{box-shadow:0 0 0 2px #fff,0 0 0 7px rgba(176,86,106,.25)}
+}
+.sw.guide{animation:swGuide 1.2s ease-in-out infinite}

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>指尖小铺 · 合并版自测</title>
+<style>
+  html,body{margin:0;font:13px/1.5 -apple-system,"PingFang SC",sans-serif;background:#fff;color:#222}
+  #out{white-space:pre-wrap;padding:12px}
+  iframe{position:fixed;left:-9999px;top:0;width:390px;height:844px;border:0}
+</style>
+</head>
+<body>
+<pre id="out">RUNNING…</pre>
+<iframe id="game"></iframe>
+<script>
+const out = [];
+const fail = [];
+function log(s){ out.push(s); }
+function ok(name, cond, detail){
+  log((cond ? "PASS  " : "FAIL  ") + name + (detail === undefined ? "" : "  " + detail));
+  if (!cond) fail.push(name);
+}
+function waitFor(fn, ms){
+  return new Promise((res, rej) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      let v = false;
+      try { v = fn(); } catch (e) {}
+      if (v) { clearInterval(iv); res(v); }
+      else if (Date.now() - t0 > ms) { clearInterval(iv); rej(new Error("timeout")); }
+    }, 60);
+  });
+}
+function flush(){
+  document.getElementById("out").textContent = out.join("\n") + "\n\n" + (fail.length ? "FAILED: " + fail.join(", ") : "ALL PASS") + "\n";
+  document.title = fail.length ? "FAIL" : "DONE";
+}
+function avg3(ctx, cx, cy){
+  const d = ctx.getImageData(Math.round(cx) - 1, Math.round(cy) - 1, 3, 3).data;
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  return [r / n, g / n, b / n];
+}
+
+const f = document.getElementById("game");
+const loaded = new Promise((res) => { f.onload = res; });
+f.src = "../index.html#play";
+
+(async () => {
+  try {
+    await loaded;
+    const w = f.contentWindow;
+    await waitFor(() => w.__nail && w.__nail.diagnose()[0].total > 0, 8000);
+    const N = w.__nail;
+    const IMG_W = N.IMG_W, IMG_H = N.IMG_H;
+    try { w.localStorage.clear(); } catch (e) {}
+    log("引擎就绪 · " + IMG_W + "×" + IMG_H + " · 指甲采样点 " + N.diagnose()[0].total + "/只");
+
+    /* ---------- 回归 1：两条渲染路径同色 ---------- */
+    const design1 = [{ color: "rose3", finish: "solid", decor: "none" }];
+    const d1 = Array.from({ length: 5 }, () => design1[0]);
+
+    N.clearArt();
+    N.NAILS.forEach((n) => {
+      const c = N.actx;
+      c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+      c.globalAlpha = 1;
+      c.fillStyle = N.COLOR_MAP.rose3.hex;
+      c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+      c.restore();
+    });
+    N.composeArt();
+    const leftCtx = N.COMPOSE.getContext("2d", { willReadFrequently: true });
+
+    const ref = document.createElement("canvas");
+    ref.width = IMG_W; ref.height = IMG_H;
+    const rctx = ref.getContext("2d", { willReadFrequently: true });
+    N.NAILS.forEach((n, d) => {
+      rctx.save(); rctx.translate(n.cx, n.cy); rctx.rotate(n.rot);
+      N.paintNailArt(rctx, n.w, n.h, d1[d], d * 977 + 13);
+      rctx.restore();
+    });
+
+    let worst = 0;
+    const rows = [];
+    N.NAILS.forEach((n, d) => {
+      const a = avg3(leftCtx, n.cx, n.cy);
+      const b = avg3(rctx, n.cx, n.cy);
+      const diff = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+      worst = Math.max(worst, diff);
+      rows.push(`${N.FINGER_NAMES[d]} 左(${a.map((v) => v.toFixed(1)).join(",")}) 右(${b.map((v) => v.toFixed(1)).join(",")}) Δ${diff.toFixed(1)}`);
+    });
+    log("\n[回归 1] 同 design(rose3/solid) 甲心 3×3 平均 RGB：");
+    rows.forEach((r) => log("  " + r));
+    ok("回归 1 同色单通道差 ≤6", worst <= 6, "最差 Δ" + worst.toFixed(1));
+
+    function renderSolid(id) {
+      const cv = document.createElement("canvas");
+      cv.width = IMG_W; cv.height = IMG_H;
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      const n = N.NAILS[2];
+      cx.save(); cx.translate(n.cx, n.cy); cx.rotate(n.rot);
+      N.paintNailArt(cx, n.w, n.h, { color: id, finish: "solid", decor: "none" }, 2 * 977 + 13);
+      cx.restore();
+      return avg3(cx, n.cx, n.cy);
+    }
+    const c3 = renderSolid("rose3"), c4 = renderSolid("rose4");
+    const sep = Math.max(Math.abs(c3[0] - c4[0]), Math.abs(c3[1] - c4[1]), Math.abs(c3[2] - c4[2]));
+    ok("回归 1 rose3/rose4 可分", sep >= 8, "Δ" + sep.toFixed(1));
+
+    /* ---------- 回归 2：笔触重放 + 起收笔 ---------- */
+    N.clearArt();
+    const pts = [];
+    const n0 = N.NAILS[1];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      pts.push([n0.cx - 6 + Math.sin(t * 3) * 5, n0.cy - n0.h * 0.42 + n0.h * 0.84 * t]);
+    }
+    const op = { type: "stroke", mode: "solid", color: "rose3", size: 16, seed: 4242, points: pts, specks: [] };
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    op.total = total;
+
+    N.getOps().push(op);
+    w.paintSegment(op, pts[0][0], pts[0][1], pts[0][0] + 0.01, pts[0][1], 0, total);
+    let d0 = 0;
+    for (let i = 1; i < pts.length; i++) {
+      w.paintSegment(op, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], d0, total);
+      d0 += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    N.rebuildArt();
+    const snapA = N.ART.toDataURL();
+    N.rebuildArt();
+    const snapB = N.ART.toDataURL();
+    ok("回归 2 撤销重放 toDataURL 一致", snapA === snapB, "len " + snapA.length);
+
+    ok("回归 2 起笔宽度因子 0.6", Math.abs(w.strokeTaper(0, 100) - 0.6) < 1e-6, "f(0)=" + w.strokeTaper(0, 100));
+    ok("回归 2 主段宽度因子 1.0", Math.abs(w.strokeTaper(50, 100) - 1) < 1e-6, "f(50)=" + w.strokeTaper(50, 100));
+    ok("回归 2 收笔宽度因子 0.8", Math.abs(w.strokeTaper(98, 100) - 0.8) < 1e-6, "f(98)=" + w.strokeTaper(98, 100));
+
+    /* ---------- 回归 3：覆盖率阈值 ---------- */
+    const designA6 = Array.from({ length: 5 }, () => ({ color: "rose4", finish: "solid", decor: "none" }));
+    N.state.order = { design: designA6, text: "" };
+    function fillNails(fr, id) {
+      N.clearArt();
+      N.NAILS.forEach((n) => {
+        const c = N.actx;
+        c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+        c.fillStyle = N.COLOR_MAP[id].hex;
+        c.fillRect(-n.w / 2, -n.h / 2, n.w * fr, n.h);
+        c.restore();
+      });
+    }
+    fillNails(0.25, "rose4");
+    const g25 = N.diagnose()[2];
+    fillNails(0.70, "rose4");
+    const g70 = N.diagnose()[2];
+    ok("回归 3 覆盖 25% 颜色 ✗", g25.colorOk === false, "rBase≈0.25");
+    ok("回归 3 覆盖 70% 颜色 ✓", g70.colorOk === true, "rBase≈0.70");
+
+    /* ---------- 回归 6a：错一阶 = 10/15 · ¥40 · 1 星 ---------- */
+    w.localStorage.clear();
+    N.state.level = 0;
+    w.startOrder();
+    const wrongBase = N.state.order.design[0].color;
+    const fam = wrongBase.replace(/\d+$/, "");
+    const idx = parseInt(wrongBase.replace(/^[a-z]+/, ""), 10);
+    const off1 = fam + (idx < 4 ? idx + 1 : idx - 1); // 相邻一阶
+    fillNails(1, off1);
+    const dWrong = N.diagnose();
+    const ptsWrong = dWrong.reduce((a, g) => a + g.pts, 0);
+    const colorOkAll = dWrong.every((g) => !g.colorOk);
+    const finishOkAll = dWrong.every((g) => g.finishOk);
+    w.deliver();
+    const kicker = w.document.querySelector("#res-kicker").textContent;
+    const money = w.document.querySelector("#res-money").textContent;
+    const stars = w.document.querySelector("#stars").textContent;
+    log(`\n[回归 6a] 第 1 单底色 ${wrongBase}，五只都涂成相邻一阶 ${off1}`);
+    log("  " + kicker + " · " + money + " · " + stars);
+    ok("回归 6a 错一阶 = 10/15", ptsWrong === 10, "实得 " + ptsWrong);
+    ok("回归 6a 颜色全 ✗ / 样式全 ✓", colorOkAll && finishOkAll, "colorOk全否=" + colorOkAll + " finishOk全是=" + finishOkAll);
+    ok("回归 6a 结算 10/15", /10\/15/.test(kicker), kicker);
+    ok("回归 6a 收入 ¥40 · 1 星", /40/.test(money) && /★☆☆/.test(stars), money + " " + stars);
+
+    /* ---------- 回归 6b：渐变正确涂法 → 颜色 ✓ ---------- */
+    w.localStorage.clear();
+    N.state.level = 2;
+    w.startOrder();
+    const omb = N.state.order.design[0].color;
+    const ofam = omb.replace(/\d+$/, "");
+    const oidx = parseInt(omb.replace(/^[a-z]+/, ""), 10);
+    const lighter = ofam + Math.max(1, oidx - 2);
+    N.clearArt();
+    N.NAILS.forEach((n) => {
+      const c = N.actx;
+      c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+      c.fillStyle = N.COLOR_MAP[omb].hex;
+      c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+      c.fillStyle = N.COLOR_MAP[lighter].hex;
+      c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h * 0.34); // 指尖 16% 区再往外一点
+      c.restore();
+    });
+    const gOmb = N.diagnose()[2];
+    log(`\n[回归 6b] 第 3 单主体 ${omb}，指尖晕 ${lighter}`);
+    log(`  颜色 ${gOmb.colorOk ? "✓" : "✗"} · 样式 ${gOmb.finishOk ? "✓" : "✗"} · 主体色 ${gOmb.dom} · 覆盖 ${(gOmb.covered / gOmb.total).toFixed(2)}`);
+    ok("回归 6b 渐变正确颜色 ✓", gOmb.colorOk === true);
+    ok("回归 6b 渐变正确样式 ✓", gOmb.finishOk === true);
+
+    /* ---------- 回归 4：第 1–10 单结构 ---------- */
+    const SHADE = (id) => Math.max(0, parseInt(String(id).replace(/^[a-z]+/, ""), 10) - 1);
+    const designs = [];
+    for (let lv = 0; lv < 10; lv++) {
+      let o;
+      for (let k = 0; k < 3; k++) {
+        o = N.makeOrder(lv);
+        designs[lv] = o;
+        const ds = o.design;
+        const all = (fn) => ds.every(fn);
+        const base = ds[0].color;
+        let good = true, why = "";
+        if (lv === 0) { good = all((x) => x.finish === "solid" && x.decor === "none") && all((x) => x.color === base); why = "5 甲纯色同色"; }
+        if (lv === 1) { good = all((x) => x.finish === "french" && x.decor === "none"); why = "5 甲法式"; }
+        if (lv === 2) { good = all((x) => x.finish === "ombre" && x.decor === "none"); why = "5 甲渐变"; }
+        if (lv === 3) { good = all((x) => x.finish === "solid" && x.decor === "none") && ds[4].color !== base && SHADE(ds[4].color) === SHADE(base); why = "小指异色同阶"; }
+        if (lv === 4) { good = all((x) => x.finish === "solid") && ds[3].color !== base && ds[3].decor === "crystal" && ds[0].decor === "none"; why = "无名指换色+水钻"; }
+        if (lv === 5) {
+          good = ds[0].finish === "solid" && ds[4].finish === "solid" && [1, 2, 3].every((i) => ds[i].finish === "french") && ds[3].color !== base && ds[3].decor === "pearl";
+          why = "纯色+法式混排，无名指珍珠";
+        }
+        if (lv === 6) {
+          good = [1, 2, 3].every((i) => ds[i].finish === "glitter") && ds[0].finish === "solid" && ds[4].finish === "solid" && ds[4].color !== base && ds[0].decor === "gold";
+          why = "细闪+纯色，小指换色，拇指金饰";
+        }
+        if (lv === 7) {
+          good = [0, 1, 2, 3].every((i) => ds[i].finish === "ombre") && ds[4].finish === "solid" && ds[4].color !== base && ds[3].decor === "flower";
+          why = "渐变+纯色，小指换色，无名指小花";
+        }
+        if (lv === 8) {
+          const fin = ds[0].finish;
+          good = all((x) => x.finish === fin) && ds[3].color !== base && ds[3].decor !== "none";
+          why = "单一样式，无名指换色+装饰";
+        }
+        if (lv === 9) {
+          const fin = ds.map((x) => x.finish);
+          const cnt = {};
+          fin.forEach((x) => { cnt[x] = (cnt[x] || 0) + 1; });
+          const kinds = Object.keys(cnt);
+          const okMix = kinds.length === 2 && Object.values(cnt).sort().join(",") === "2,3";
+          good = okMix && ds[3].color !== base && ds[4].color !== base && ds[3].decor !== "none" && ds[0].decor !== "none";
+          why = "两样式 2+3，无名指+小指换色，无名指+拇指装饰";
+        }
+        if (!good) { ok("回归 4 第 " + (lv + 1) + " 单结构", false, why); break; }
+        if (k === 2) ok("回归 4 第 " + (lv + 1) + " 单结构", true, why);
+      }
+    }
+    log("\n[回归 4] 第 1–10 单 design / 正文：");
+    designs.forEach((o, i) => {
+      log(`  第 ${i + 1} 单 ${o.name}：${o.text}`);
+      log("    " + JSON.stringify(o.design));
+      log("    台词：" + o.line);
+    });
+    ok("回归 4 正文无 undefined", designs.every((o) => !/undefined|null|NaN/.test(o.text)));
+    ok("回归 4 台词都有", designs.every((o) => o.line && o.line.length > 4));
+
+    /* ---------- 回归 5：只圈一只 ---------- */
+    w.localStorage.clear();
+    N.state.level = 0;
+    w.startOrder();
+    N.clearArt();
+    N.NAILS[0].cx; // noop
+    // 涂好拇指，剩食指…小指没涂
+    const nn = N.NAILS[0];
+    const cc = N.actx;
+    cc.save(); cc.translate(nn.cx, nn.cy); cc.rotate(nn.rot);
+    cc.fillStyle = N.COLOR_MAP[N.state.order.design[0].color].hex;
+    cc.fillRect(-nn.w / 2, -nn.h / 2, nn.w, nn.h);
+    cc.restore();
+    w.setGuideStep(2);
+    w.refreshHints();
+    w.touchAct();
+    const hctx = w.document.querySelector("#hand").getContext("2d");
+    let dashed = 0, dashOn = false;
+    const origDash = hctx.setLineDash.bind(hctx);
+    const origStroke = hctx.stroke.bind(hctx);
+    hctx.setLineDash = (a) => { dashOn = !!(a && a.length); origDash(a); };
+    hctx.stroke = () => { if (dashOn) dashed++; origStroke(); };
+    w.renderHand();
+    hctx.setLineDash = origDash; hctx.stroke = origStroke;
+    const hintHTML = w.document.querySelector("#hint").innerHTML;
+    log("\n[回归 5] 涂好第一只后手上虚线数 = " + dashed);
+    log("  提示条：" + hintHTML.replace(/<br>/, " / "));
+    ok("回归 5 最多一个虚线圈", dashed === 1, "实画 " + dashed);
+    ok("回归 5 提示两行", /<br>/.test(hintHTML) && /食指/.test(hintHTML), JSON.stringify(hintHTML));
+
+    /* ---------- 回归 5b：全做完提示交货 ---------- */
+    N.state.order = { design: Array.from({ length: 5 }, () => ({ color: "rose3", finish: "solid", decor: "none" })), text: "" };
+    N.clearArt();
+    N.NAILS.forEach((n) => {
+      const c = N.actx;
+      c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+      c.fillStyle = N.COLOR_MAP.rose3.hex;
+      c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+      c.restore();
+    });
+    w.refreshHints();
+    const hintTxt = w.document.querySelector("#hint").textContent;
+    ok("回归 5b 全做完提示交货", /五只都做好了/.test(hintTxt), JSON.stringify(hintTxt));
+  } catch (e) {
+    out.push("ERROR " + (e && e.stack || e));
+    fail.push("exception");
+  }
+  flush();
+})();
+</script>
+</body>
+</html>

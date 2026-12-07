@@ -133,6 +133,16 @@ const BRUSH_MAP = Object.fromEntries(BRUSHES.map((b) => [b.id, b]));
 
 const FINGER_NAMES = ["拇指", "食指", "中指", "无名指", "小指"];
 const CUSTOMERS = ["小雨", "阿棠", "圆圆", "南南", "小满", "露姐", "Lily", "阿紫"];
+const CUSTOMER_LINES = {
+  小雨: "我不太会挑……你看着帮我选一个，别太张扬就行。",
+  阿棠: "老样子，我要能见人的那种，干净、耐看。",
+  圆圆: "要那种看着想咬一口的颜色，甜甜的。",
+  南南: "我上夜班，手上别太亮，但要显得有精神。",
+  小满: "下个月当伴娘，想做得精致点，拍照要好看。",
+  露姐: "我要去谈事，手上得有分寸——贵气，但不俗。",
+  Lily: "要 clean、要高级，不要一眼就很网红的。",
+  阿紫: "别太规矩，留一点意外给我。",
+};
 
 /* ================= 画布常量 ================= */
 
@@ -977,15 +987,30 @@ function rndAt(a, b) {
   return t - Math.floor(t);
 }
 
+/* 起笔 / 收笔 4 个图像像素内，宽度从主段线性收到 0.6W */
+function strokeTaper(d, total) {
+  let f = 1;
+  if (d < 4) f = Math.min(f, 0.6 + 0.4 * (d / 4));
+  if (total) {
+    const rem = total - d;
+    if (rem < 4) f = Math.min(f, 0.6 + 0.4 * Math.max(0, rem) / 4);
+  }
+  return f;
+}
+
 /* 指甲油刷：一笔下去是一层有厚度的漆——横截面中间实、两边压深；
    刷痕顺着这一笔的方向画，跟着手指走，不像记号笔那样一片死平。
+   起笔 / 收笔按里程收窄：本体分段画，宽度 × strokeTaper；
    干了以后的整体刷纹和湿亮由 composeArt 里的漆面膜再统一叠一层 */
-function paintPolishStroke(o, x0, y0, x1, y1) {
+function paintPolishStroke(o, x0, y0, x1, y1, d0, total) {
   const col = hexOf(o.color);
   // 落笔锁在整片甲上：笔宽 = 1.02 × 甲宽，一笔下去就是一整片漆；
   // 粗细笔不改笔宽，只改 nailSurface 里的刷纹密度（细 9 / 中 7 / 粗 5）。
   const n = o.nail >= 0 ? NAILS[o.nail] : null;
   const W = n ? n.w * 1.02 : o.size;
+  const dx = x1 - x0, dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 0.0001;
+  const base = d0 || 0, tot = total || 0;
 
   actx.save();
   actx.lineJoin = "round";
@@ -994,23 +1019,35 @@ function paintPolishStroke(o, x0, y0, x1, y1) {
   actx.strokeStyle = col;
   actx.fillStyle = col;
   actx.lineWidth = W;
+  const f0 = strokeTaper(base, tot), f1 = strokeTaper(base + len, tot);
+  const steps = (f0 >= 0.999 && f1 >= 0.999) ? 1 : Math.max(1, Math.ceil(len / 2));
   if (n) {
     // 笔身用平头，前沿不会像圆棍那样伸出刷头一半宽；起笔补一个圆头把甲尖的圆角盖住
     actx.lineCap = "butt";
     if (o.freshStart) {
       actx.beginPath();
-      actx.arc(x0, y0, W / 2, 0, Math.PI * 2);
+      actx.arc(x0, y0, (W / 2) * f0, 0, Math.PI * 2);
       actx.fill();
     }
-    lineSeg(actx, x0, y0, x1, y1);
-    // 刷头前面一小段湿漆的圆弧（跟着笔走，约 0.22 甲宽）
+    for (let i = 0; i < steps; i++) {
+      const t0 = i / steps, t1 = (i + 1) / steps;
+      const w = W * strokeTaper(base + len * (t0 + t1) / 2, tot);
+      actx.lineWidth = Math.max(0.8, w);
+      lineSeg(actx, x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1);
+    }
+    // 刷头前面一小段湿漆的圆弧（跟着笔走，约 0.22 甲宽），末端跟着收笔收窄
     const ang = Math.atan2(y1 - y0, x1 - x0) + Math.PI / 2;
     actx.beginPath();
-    actx.ellipse(x1, y1, W / 2, W * 0.22, ang, 0, Math.PI);
+    actx.ellipse(x1, y1, (W / 2) * f1, W * 0.22 * f1, ang, 0, Math.PI);
     actx.fill();
   } else {
-    actx.lineCap = "round";
-    lineSeg(actx, x0, y0, x1, y1);
+    for (let i = 0; i < steps; i++) {
+      const t0 = i / steps, t1 = (i + 1) / steps;
+      const w = W * strokeTaper(base + len * (t0 + t1) / 2, tot);
+      actx.lineWidth = Math.max(0.8, w);
+      actx.lineCap = i === 0 || i === steps - 1 ? "round" : "butt";
+      lineSeg(actx, x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1);
+    }
   }
   actx.restore();
 }
@@ -1087,8 +1124,9 @@ function drawWetOverlay(ctx) {
   ctx.restore();
 }
 
-/* 把一段笔画真正画到 ART 上（live 时）；撤销重放也走这里 */
-function paintSegment(o, x0, y0, x1, y1) {
+/* 把一段笔画真正画到 ART 上（live 时）；撤销重放也走这里。
+   d0 = 这一段起点在整笔里的里程，total = 整笔总长（松手时才知道，重放时补齐） */
+function paintSegment(o, x0, y0, x1, y1, d0, total) {
   if (o.mode === "glitter") {
     const len = Math.hypot(x1 - x0, y1 - y0);
     const count = Math.max(2, Math.round(len / 2.2));
@@ -1149,7 +1187,7 @@ function paintSegment(o, x0, y0, x1, y1) {
     return;
   }
 
-  paintPolishStroke(o, x0, y0, x1, y1);
+  paintPolishStroke(o, x0, y0, x1, y1, d0 || 0, total || 0);
 }
 function drawSpeck(x, y, s, col) {
   actx.save();
@@ -1177,12 +1215,14 @@ function rebuildArt() {
   ops.forEach((op) => {
     if (op.type === "stroke") {
       op.freshStart = true;
+      let d = 0;
       for (let i = 1; i < op.points.length; i++) {
         const a = op.points[i - 1], b = op.points[i];
-        paintSegment(op, a[0], a[1], b[0], b[1]);
+        paintSegment(op, a[0], a[1], b[0], b[1], d, op.total || 0);
         op.freshStart = false;
+        d += Math.hypot(b[0] - a[0], b[1] - a[1]);
       }
-      if (op.points.length === 1) paintSegment(op, op.points[0][0], op.points[0][1], op.points[0][0] + 0.01, op.points[0][1]);
+      if (op.points.length === 1) paintSegment(op, op.points[0][0], op.points[0][1], op.points[0][0] + 0.01, op.points[0][1], 0, op.total || 0);
       op.freshStart = false;
     } else if (op.type === "decor") {
       decors.push({ d: op.d, type: op.decor, variant: op.variant, lx: op.lx, ly: op.ly });
@@ -1281,6 +1321,14 @@ function openSheet(tab) {
   setSheetTab(tab);
   sheetEl.classList.remove("hidden");
   sheetMask.classList.remove("hidden");
+  // 首单第②步：第一次打开颜色面板，直接把色系翻到客人要的那一支并圈出来
+  if (tab === "color" && state.order && !state.free && state.level === 0 && guideStep() === 1) {
+    const tc = state.order.design[0].color;
+    const c = COLOR_MAP[tc];
+    if (c && c.fam !== "special") { colorFam = c.fam; renderSwatches(); }
+    const sw = document.querySelector(`#color-row .sw[data-id="${tc}"]`);
+    if (sw) sw.classList.add("guide");
+  }
   if (tab === "hint") renderHintPanel();
 }
 
@@ -1296,10 +1344,18 @@ $("#dock-hint").onclick = () => {
   if (state.screen !== "play") return;
   if (sheetTab === "hint" && !sheetEl.classList.contains("hidden")) { closeSheet(); return; }
   hintOn = true;
+  try { localStorage.setItem("nail_hint_on", "1"); } catch (e) {}
+  touchAct();
   openSheet("hint");
   scheduleRender();
 };
-$("#hint-show").onclick = () => { hintOn = !hintOn; syncHintChip(); scheduleRender(); };
+$("#hint-show").onclick = () => {
+  hintOn = !hintOn;
+  try { localStorage.setItem("nail_hint_on", hintOn ? "1" : "0"); } catch (e) {}
+  touchAct();
+  syncHintChip();
+  scheduleRender();
+};
 $("#sheet-done").onclick = closeSheet;
 sheetMask.onclick = closeSheet;
 $$(".stab").forEach((b) => (b.onclick = () => {
@@ -1314,9 +1370,52 @@ $("#decor-off").onclick = () => { decorShape = null; syncTools(); closeSheet(); 
 let hintOn = true;
 let hintNail = -1;
 let hintDiag = null;
+let lastAct = Date.now();
 
 const FINISH_NAME = { solid: "纯色", french: "法式", ombre: "渐变", glitter: "细闪" };
 const FINISH_HINT = { solid: "整片涂满", french: "指尖涂象牙白", ombre: "指尖晕一层浅色", glitter: "撒一层细闪" };
+const DECOR_UNIT = { crystal: "颗", pearl: "颗", flower: "朵", gold: "片" };
+
+function firstUnfinished(g) {
+  for (let i = 0; i < g.length; i++) if (g[i].pts < 3) return i;
+  return -1;
+}
+function allDone(g) { return g.every((x) => x.pts >= 3); }
+
+/* ---- 首单三步引导：0 待涂第一只 / 1 待打开颜色 / 2 待交货 / 3 全部完成 ---- */
+function guideStep() {
+  try { return parseInt(localStorage.getItem("nail_guide") || "0", 10) || 0; } catch (e) { return 0; }
+}
+function setGuideStep(n) {
+  try { localStorage.setItem("nail_guide", String(n)); } catch (e) {}
+}
+
+/* 有交互就重置「6 秒无操作停脉冲」的计时 */
+function touchAct() {
+  lastAct = Date.now();
+  ensurePulse();
+}
+
+let pulseTimer = null;
+function pulseNeeded() {
+  if (state.screen !== "play" || state.free || !state.order) return false;
+  if (live) return false;
+  if (Date.now() - lastAct > 6000) return false;
+  const g = hintDiag;
+  return !!(hintOn && g && firstUnfinished(g) >= 0);
+}
+function ensurePulse() {
+  const need = pulseNeeded();
+  if (need && !pulseTimer) {
+    pulseTimer = setInterval(() => {
+      if (!pulseNeeded()) { ensurePulse(); return; }
+      scheduleRender();
+    }, 120);
+  } else if (!need && pulseTimer) {
+    clearInterval(pulseTimer);
+    pulseTimer = null;
+  }
+}
 
 function colorPath(id) {
   const c = COLOR_MAP[id];
@@ -1335,35 +1434,52 @@ function todoFor(g, i) {
     bits.push(`涂「${nm}」（${colorPath(t.color)}）`);
   }
   if (!g.finishOk) bits.push(FINISH_HINT[t.finish]);
-  if (!g.decorOk) bits.push(t.decor === "none" ? "别加装饰" : `加${DECOR_NEED[t.decor]}颗${DECOR_FAMILY_NAMES[t.decor]}`);
+  if (!g.decorOk) bits.push(t.decor === "none" ? "别加装饰" : `加 ${DECOR_NEED[t.decor]} ${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}`);
   return bits;
 }
 
 function refreshHints() {
   hintDiag = state.order ? diagnose() : null;
+  // 首单：第一只甲做好就收起第①步引导
+  if (hintDiag && state.order && !state.free && state.level === 0 && guideStep() === 0 && hintDiag[0].pts >= 3) {
+    setGuideStep(1);
+  }
   updateGuidance();
+  ensurePulse();
   if (sheetTab === "hint" && sheetEl && !sheetEl.classList.contains("hidden")) renderHintPanel();
 }
 
 function updateGuidance() {
   const el = $("#hint");
   if (!el) return;
+  const dl = $("#deliver");
   if (state.free || !state.order) {
     el.textContent = "自由设计：选颜色直接涂，装饰点一下放在甲面上。";
     el.style.removeProperty("--dot");
+    if (dl) dl.classList.remove("pulse");
     return;
   }
   const g = hintDiag || diagnose();
-  let idx = -1;
-  for (let i = 0; i < g.length; i++) if (g[i].pts < 3) { idx = i; break; }
-  if (idx < 0) { el.textContent = "五只都做好了，点「交货」。"; el.style.removeProperty("--dot"); return; }
-  const todo = todoFor(g[idx], idx);
-  const g0 = g[idx];
-  const painted = !g0.colorOk && g0.dom && COLOR_MAP[g0.dom] ? `（现在涂成了${COLOR_MAP[g0.dom].name}）` : "";
-  el.textContent = `下一步 · ${FINGER_NAMES[idx]}${painted}：${todo.join("，")}`;
-  // 下一步要用的目标色，做成 chip 前面那个小圆点
-  const tc = COLOR_MAP[state.order.design[idx].color];
-  if (tc) el.style.setProperty("--dot", tc.hex);
+  const idx = firstUnfinished(g);
+  if (idx < 0) {
+    el.textContent = "五只都做好了，点「交货」。";
+    el.style.removeProperty("--dot");
+    if (dl) dl.classList.add("pulse");
+    return;
+  }
+  if (dl) dl.classList.remove("pulse");
+  const t = state.order.design[idx];
+  const c = COLOR_MAP[t.color] || { name: "" };
+  const dot = c.name.indexOf("·");
+  const fam = dot >= 0 ? c.name.slice(0, dot) : c.name;
+  const tag = dot >= 0 ? c.name.slice(dot + 1) : "";
+  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}`;
+  const bits = [];
+  if (!g[idx].colorOk) bits.push(colorPath(t.color).replace(/^颜色 → /, "颜色→").replace(/\s*→\s*/g, "→"));
+  if (!g[idx].finishOk) bits.push(FINISH_HINT[t.finish]);
+  if (!g[idx].decorOk) bits.push(t.decor === "none" ? "别加装饰" : `再加 ${DECOR_NEED[t.decor]} ${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}`);
+  el.innerHTML = `${line1}<br>${bits.length ? bits.join("；") : "这一只可以了"}`;
+  el.style.setProperty("--dot", c.hex);
 }
 
 function renderHintPanel() {
@@ -1394,7 +1510,10 @@ function renderHintPanel() {
     });
   }
 
-  g.forEach((gi, i) => {
+  // 差最多的一只排最前面并标 1→5，一眼看出先补哪只
+  const rank = g.map((gi, i) => i).sort((a, b) => (g[a].pts - g[b].pts) || (a - b));
+  rank.forEach((i, n) => {
+    const gi = g[i];
     const t = state.order.design[i];
     const row = document.createElement("button");
     row.className = "hint-row" + (gi.pts >= 3 ? " done" : "") + (hintNail === i ? " on" : "");
@@ -1403,10 +1522,11 @@ function renderHintPanel() {
       `<span class="hr ${gi.finishOk ? "y" : "n"}">样式 · ${FINISH_NAME[t.finish]}${gi.finishOk ? " ✓" : " ✗"}</span>`,
       `<span class="hr ${gi.decorOk ? "y" : "n"}">装饰 · ${t.decor === "none" ? "不加" : DECOR_FAMILY_NAMES[t.decor]}${gi.decorOk ? " ✓" : " ✗"}</span>`,
     ];
-    row.innerHTML = `<b>${FINGER_NAMES[i]}</b><span class="hrs">${bits.join("")}</span>`;
+    row.innerHTML = `<b><i class="idx">${n + 1}</i>${FINGER_NAMES[i]}</b><span class="hrs">${bits.join("")}</span>`;
     row.onclick = () => {
       hintNail = hintNail === i ? -1 : i;
       hintOn = true;
+      touchAct();
       closeSheet();
       scheduleRender();
     };
@@ -1420,38 +1540,65 @@ function syncHintChip() {
   if (b) b.textContent = "手上的提示：" + (hintOn ? "开" : "关");
 }
 
-/* 第一次接单时提醒一次「提示」在哪，之后不再打扰 */
-function showHintCoach() {
-  try { if (localStorage.getItem("nail_hint_coach")) return; } catch (e) {}
-  const el = document.createElement("div");
-  el.className = "coach";
-  el.textContent = "卡住了？点底部「提示」，每只甲还差什么都在里面；点一行还能预览成品";
-  document.body.appendChild(el);
-  requestAnimationFrame(() => el.classList.add("on"));
-  setTimeout(() => { el.classList.remove("on"); setTimeout(() => el.remove(), 320); }, 5600);
-  try { localStorage.setItem("nail_hint_coach", "1"); } catch (e) {}
+/* 手上最多一个虚线圈，只框「第一只还没做好的甲」，1.2 秒脉冲一次；
+   无操作超过 6 秒就停，别一直闪 */
+function drawHintOverlay(ctx) {
+  if (state.screen !== "play") return;
+  if (state.order) {
+    if (hintNail >= 0 && hintNail < NAILS.length) drawTargetGhost(ctx, hintNail);
+    if (hintOn && !state.free && Date.now() - lastAct <= 6000) {
+      const g = hintDiag || diagnose();
+      const idx = firstUnfinished(g);
+      if (idx >= 0) {
+        const n = NAILS[idx];
+        const pulse = 0.42 + 0.33 * (0.5 + 0.5 * Math.sin(((Date.now() % 1200) / 1200) * Math.PI * 2));
+        ctx.save();
+        ctx.translate(n.cx, n.cy);
+        ctx.rotate(n.rot);
+        nailPath(ctx, 0, 0, n.w * 1.04, n.h * 1.03);
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = `rgba(176,86,106,${pulse.toFixed(3)})`;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+  drawGuideOverlay(ctx);
 }
 
-/* 手上画的提示：还没做好的甲画虚线圈，点过的那只上面叠一层成品 */
-function drawHintOverlay(ctx) {
-  if (!hintOn || state.screen !== "play" || !state.order) return;
-  const g = hintDiag || diagnose();
-  NAILS.forEach((n, i) => {
-    const gi = g[i];
-    const done = gi && gi.pts >= 3;
-    if (done && hintNail !== i) return;
-    const sel = hintNail === i;
-    ctx.save();
-    ctx.translate(n.cx, n.cy);
-    ctx.rotate(n.rot);
-    nailPath(ctx, 0, 0, n.w * 1.04, n.h * 1.03);
-    ctx.setLineDash([6, 5]);
-    ctx.lineWidth = sel ? 3.2 : 2.2;
-    ctx.strokeStyle = sel ? "rgba(176,86,106,1)" : "rgba(176,86,106,.72)";
-    ctx.stroke();
-    ctx.restore();
-  });
-  if (hintNail >= 0 && hintNail < NAILS.length) drawTargetGhost(ctx, hintNail);
+/* 第 1 单第①步：气泡指着拇指甲，写「按住甲面，涂满这一只」 */
+function drawGuideOverlay(ctx) {
+  if (!state.order || state.free || state.level !== 0) return;
+  if (guideStep() !== 0) return;
+  const n = NAILS[0];
+  const text = "按住甲面，涂满这一只";
+  ctx.save();
+  ctx.font = '600 24px "PingFang SC",-apple-system,sans-serif';
+  const tw = ctx.measureText(text).width;
+  const pad = 16;
+  const bw = tw + pad * 2, bh = 46;
+  const bx = Math.min(IMG_W - bw - 12, n.cx + 40);
+  const by = n.cy - 170;
+  ctx.fillStyle = "rgba(255,253,250,.97)";
+  ctx.strokeStyle = "rgba(176,86,106,.55)";
+  ctx.lineWidth = 1.5;
+  rrPath(ctx, bx, by, bw, bh, 14);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(bx + 22, by + bh);
+  ctx.lineTo(n.cx + 6, n.cy - 34);
+  ctx.strokeStyle = "rgba(176,86,106,.6)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#7a3b4a";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, bx + pad, by + bh / 2 + 1);
+  ctx.restore();
 }
 
 function drawTargetGhost(ctx, d) {
@@ -1604,6 +1751,10 @@ function renderSwatches() {
       brush.color = c.id;
       // 只有橡皮时选颜色才切回实色笔；软边 / 闪粉保留笔型
       if (brush.mode === "eraser") setBrush("mid");
+      // 首单第②步：选中正确色号即完成引导
+      if (guideStep() === 1 && state.order && !state.free && state.level === 0 && c.id === state.order.design[0].color) {
+        setGuideStep(2);
+      }
       syncTools();
       closeSheet();
     };
@@ -1710,10 +1861,11 @@ function toImage(ev) {
   return [((ev.clientX - r.left) / r.width) * IMG_W, ((ev.clientY - r.top) / r.height) * IMG_H];
 }
 
-let live = null; // {op, last}
+let live = null; // {op, last, d}
 
 function beginStroke(ev) {
   const [x, y] = toImage(ev);
+  touchAct();
   if (decorShape) {
     const d = nailAt(x, y);
     if (d < 0) return;
@@ -1757,9 +1909,9 @@ function beginStroke(ev) {
     specks: [],
   };
   ops.push(op);
-  live = { op, last: [sx, sy], dir: [0, 1] };
+  live = { op, last: [sx, sy], dir: [0, 1], d: 0 };
   op.freshStart = true;
-  paintSegment(op, sx, sy, sx + 0.01, sy);
+  paintSegment(op, sx, sy, sx + 0.01, sy, 0, 0);
   op.freshStart = false;
   wetUntil = performance.now() + 300;
   scheduleRender();
@@ -1770,11 +1922,12 @@ function moveStroke(ev) {
   if (!live) return;
   const [x, y] = toImage(ev);
   const [lx, ly] = live.last;
-  const len = Math.hypot(x - lx, y - ly);
-  if (len < 1.2) return;
-  live.dir = [(x - lx) / len, (y - ly) / len];
+  const seg = Math.hypot(x - lx, y - ly);
+  if (seg < 1.2) return;
+  live.dir = [(x - lx) / seg, (y - ly) / seg];
   live.op.points.push([x, y]);
-  paintSegment(live.op, lx, ly, x, y);
+  paintSegment(live.op, lx, ly, x, y, live.d, 0);
+  live.d += seg;
   live.last = [x, y];
   wetUntil = performance.now() + 300;
   clearTimeout(wetTimer);
@@ -1784,9 +1937,18 @@ function moveStroke(ev) {
 
 function endStroke() {
   if (!live) return;
+  // 记下整笔里程，重放时才能把收笔收窄算对
+  const op = live.op;
+  let total = 0;
+  for (let i = 1; i < op.points.length; i++) {
+    total += Math.hypot(op.points[i][0] - op.points[i - 1][0], op.points[i][1] - op.points[i - 1][1]);
+  }
+  op.total = total;
   live = null;
   wetUntil = 0;
   clearTimeout(wetTimer);
+  touchAct();
+  rebuildArt(); // 用重放补齐收笔和刷纹，保证「撤销后重放」与原笔逐像素一致
   refreshHints();
   scheduleRender();
 }
@@ -1827,77 +1989,238 @@ $("#clear").onclick = () => {
   scheduleRender();
 };
 
-/* ================= 订单 ================= */
+/* ================= 订单：第 1–10 单固定脚本，第 11 单起随机 ================= */
 
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 
-/* 色号在色系里的深浅序号（1=最浅「雪」…8=最深「夜」）；特殊色没有 */
-function shadeIndex(id) {
-  const c = COLOR_MAP[id];
-  if (!c || c.fam === "special") return 99;
-  const f = FAMILIES.find((x) => x.key === c.fam);
-  if (!f) return 99;
-  return parseInt(c.id.slice(f.key.length), 10) || 99;
+function cell(color, finish, decor) {
+  return { color, finish: finish || "solid", decor: decor || "none" };
 }
-/* 能不能做渐变：要有一档更浅的同色号可以晕在指尖（特殊色没有同色号） */
-function canOmbre(c) {
-  return !!c && c.fam !== "special" && shadeIndex(c.id) >= 2;
+function pickOther(list, exclude) {
+  const o = list.filter((x) => x !== exclude);
+  return o.length ? pick(o) : exclude;
 }
 
-function makeOrder(level) {
+/* 订单颜色池：排除特殊色、「雪/雾」阶（lv0）、明度 <0.30 太深的色；
+   裸色系第 5 单（level 4）起才进池，且不要和肤色明度差 <0.18 的浅裸色 */
+const SKIN_L = rgb2hsl(248, 216, 196).l;
+function orderPool(level) {
   const cap = Math.min(4, 1 + Math.floor(level / 2));
-  const pool = COLORS.filter((c) => {
-    if (c.lv < 0 || c.lv > cap) return false;
+  return COLORS.filter((c) => {
+    if (c.fam === "special" || c.lv < 0) return false;
+    if (c.lv === 0 || c.lv > cap) return false;
     const { r, g, b } = hexToRgb(c.hex);
-    return lum(r, g, b) <= 216; // 太浅的颜色在甲床上几乎看不出来，不点
+    const L = rgb2hsl(r, g, b).l;
+    if (L < 0.30) return false;
+    if (c.fam === "nude" && (level < 4 || Math.abs(L - SKIN_L) < 0.18)) return false;
+    return true;
   });
+}
+
+/* 每一单返回 { name, design }；正文和台词在 makeOrder 里统一生成 */
+const ORDER_SCRIPTS = [
+  // 1 小雨：纯色，教「涂满一只」
+  () => {
+    const base = pick(["rose3", "coral3", "peach4"]);
+    const design = Array.from({ length: 5 }, () => cell(base, "solid"));
+    return { name: "小雨", design };
+  },
+  // 2 阿棠：法式，教象牙白指尖和细笔
+  () => {
+    const base = pick(["rose3", "coral3", "peach4"]);
+    const design = Array.from({ length: 5 }, () => cell(base, "french"));
+    return { name: "阿棠", design };
+  },
+  // 3 圆圆：渐变，教软边晕染
+  () => {
+    const base = pick(["rose4", "berry4", "coral4"]);
+    const design = Array.from({ length: 5 }, () => cell(base, "ombre"));
+    return { name: "圆圆", design };
+  },
+  // 4 南南：小指换一支异色系同阶，教逐只换色
+  () => {
+    const pool = ["graphite4", "blue4", "taro4"];
+    const base = pick(pool);
+    const accent = pickOther(pool, base);
+    const design = Array.from({ length: 5 }, () => cell(base, "solid"));
+    design[4] = cell(accent, "solid");
+    return { name: "南南", design };
+  },
+  // 5 小满：无名指换色 + 1 颗水钻，第一种装饰
+  () => {
+    const pool = ["champagne5", "nude5", "rose5"];
+    const base = pick(pool);
+    const accent = pickOther(pool, base);
+    const design = Array.from({ length: 5 }, () => cell(base, "solid"));
+    design[3] = cell(accent, "solid", "crystal");
+    return { name: "小满", design };
+  },
+  // 6 露姐：拇指+小指纯色，食指/中指/无名指法式；无名指换色 + 3 颗珍珠
+  () => {
+    const pool = ["red6", "berry6", "caramel6"];
+    const base = pick(pool);
+    const accent = pickOther(pool, base);
+    const design = [];
+    design[0] = cell(base, "solid");
+    design[1] = cell(base, "french");
+    design[2] = cell(base, "french");
+    design[3] = cell(accent, "french", "pearl");
+    design[4] = cell(base, "solid");
+    return { name: "露姐", design };
+  },
+  // 7 Lily：食/中/无细闪，拇/小纯色；小指换色；拇指 3 片金饰
+  () => {
+    const pool = ["graphite7", "taro4"];
+    const base = pick(pool);
+    const accent = pickOther(pool, base);
+    const design = [];
+    design[0] = cell(base, "solid", "gold");
+    design[1] = cell(base, "glitter");
+    design[2] = cell(base, "glitter");
+    design[3] = cell(base, "glitter");
+    design[4] = cell(accent, "solid");
+    return { name: "Lily", design };
+  },
+  // 8 阿紫：拇/食/中/无渐变、小指纯色；小指换色；无名指 1 朵小花
+  () => {
+    const pool = ["blue4", "mint4", "matcha4"];
+    const base = pick(pool);
+    const accent = pickOther(pool, base);
+    const design = [];
+    design[0] = cell(base, "ombre");
+    design[1] = cell(base, "ombre");
+    design[2] = cell(base, "ombre");
+    design[3] = cell(base, "ombre", "flower");
+    design[4] = cell(accent, "solid");
+    return { name: "阿紫", design };
+  },
+  // 9 复习：婉/浓 里随机 2–3 支、单一样式，无名指换色 + 1 种装饰
+  () => {
+    const pool = [];
+    FAMILIES.forEach((f) => { pool.push(f.key + 5, f.key + 6); });
+    const colors = [];
+    while (colors.length < 3) {
+      const c = pick(pool);
+      if (!colors.includes(c)) colors.push(c);
+    }
+    const finish = pick(["solid", "french", "ombre", "glitter"]);
+    const design = Array.from({ length: 5 }, () => cell(colors[0], finish));
+    design[3] = cell(colors[1], finish, pick(["crystal", "pearl", "flower", "gold"]));
+    return { name: CUSTOMERS[8 % CUSTOMERS.length], design };
+  },
+  // 10 毕业：两样式混排 2+3，无名指+小指各换色，无名指+拇指各 1 种装饰
+  () => {
+    const pool = orderPool(10);
+    const colors = [];
+    while (colors.length < 3) {
+      const c = pick(pool).id;
+      if (!colors.includes(c)) colors.push(c);
+    }
+    let f1 = pick(["solid", "french", "ombre", "glitter"]);
+    let f2 = pick(["solid", "french", "ombre", "glitter"].filter((f) => f !== f1));
+    if (f1 === "solid") { const t = f1; f1 = f2; f2 = t; } // 主样式放 3 只
+    const decs = ["crystal", "pearl", "flower", "gold"];
+    let d1 = pick(decs);
+    let d2 = pick(decs.filter((d) => d !== d1));
+    const design = [
+      cell(colors[0], f1, d1),
+      cell(colors[0], f1),
+      cell(colors[0], f2),
+      cell(colors[1], f2, d2),
+      cell(colors[2], f2),
+    ];
+    return { name: CUSTOMERS[10 % CUSTOMERS.length], design };
+  },
+];
+
+/* 第 11 单起：沿用原来的随机逻辑，只换成新颜色池 */
+function randomOrder(level) {
+  const pool = orderPool(level);
   const base = pick(pool);
-  const design = Array.from({ length: 5 }, () => ({ color: base.id, finish: "solid", decor: "none" }));
+  const design = Array.from({ length: 5 }, () => cell(base.id, "solid"));
 
   const fpool = ["solid"];
-  if (level >= 1) {
-    fpool.push("french");
-    // 渐变要指尖能晕出更浅的同色：最浅一档（雪）和特殊色没有更浅的同色号，点不了
-    if (canOmbre(base)) fpool.push("ombre");
-  }
+  if (level >= 1) fpool.push("french", "ombre");
   if (level >= 3) fpool.push("glitter");
   const finish = pick(fpool);
   design.forEach((d) => (d.finish = finish));
 
-  let accent = null;
   if (level >= 2 && pool.length > 1) {
     const bh = rgb2hsl(...Object.values(hexToRgb(base.hex)));
-    const ombreOk = (c) => finish !== "ombre" || canOmbre(c);
-    const others = pool.filter((c) => c.id !== base.id && ombreOk(c));
+    const others = pool.filter((c) => c.id !== base.id);
     const distinct = others.filter((c) => {
       const h = rgb2hsl(...Object.values(hexToRgb(c.hex)));
       return hueGap(h.h, bh.h) > 22 || Math.abs(h.l - bh.l) > 0.14;
     });
-    if (others.length) {
-      accent = pick(distinct.length ? distinct : others);
-      design[3].color = accent.id;
-    }
+    const accent = pick(distinct.length ? distinct : others);
+    design[3].color = accent.id;
   }
 
   const decPool = ["crystal", "pearl", "flower", "gold"];
   if (level >= 4) design[3].decor = pick(decPool);
   if (level >= 6) design[0].decor = pick(decPool);
 
-  return { design, text: describe(design, base, finish) };
+  return { name: CUSTOMERS[level % CUSTOMERS.length], design };
 }
 
-function describe(design, base, finish) {
-  const fdesc = { solid: "", french: "，指尖要白色", ombre: "，做渐变（指尖晕浅）", glitter: "，撒一层细闪" }[finish];
-  const decName = { crystal: "一颗水钻", pearl: "三颗珍珠", flower: "一朵小花", gold: "三片金箔" };
-  const bits = [`底色${base.name}${fdesc}`];
-  for (let i = 0; i < 5; i++) {
-    const d = design[i];
-    const parts = [];
-    if (d.color !== base.id) parts.push(`换成${(COLOR_MAP[d.color] || {}).name}`);
-    if (d.decor !== "none") parts.push(`配${decName[d.decor]}`);
-    if (parts.length) bits.push(`${FINGER_NAMES[i]}${parts.join("，")}`);
+function makeOrder(level) {
+  const o = level < ORDER_SCRIPTS.length ? ORDER_SCRIPTS[level]() : randomOrder(level);
+  o.text = describe(o.design);
+  o.line = CUSTOMER_LINES[o.name] || "";
+  return o;
+}
+
+/* 订单正文：相同配置的甲合并成一句，逐组写清颜色 / 样式 / 装饰 */
+const NUM_CN = { 1: "一", 3: "三" };
+function decorPhrase(fam) {
+  const n = DECOR_NEED[fam] || 1;
+  return `${NUM_CN[n] || n}${DECOR_UNIT[fam] || "颗"}${DECOR_FAMILY_NAMES[fam]}`;
+}
+function describe(design) {
+  const colorName = (id) => (COLOR_MAP[id] || {}).name || "未知色";
+  const finishWord = { solid: "纯色", french: "法式", ombre: "渐变", glitter: "细闪" };
+  const counts = {};
+  design.forEach((d) => { counts[d.color] = (counts[d.color] || 0) + 1; });
+  let base = design[0].color, bc = 0;
+  Object.keys(counts).forEach((k) => { if (counts[k] > bc) { bc = counts[k]; base = k; } });
+
+  const groups = [];
+  const map = {};
+  design.forEach((d, i) => {
+    const k = `${d.color}|${d.finish}|${d.decor}`;
+    if (!map[k]) { map[k] = Object.assign({ idx: [] }, d); groups.push(map[k]); }
+    map[k].idx.push(i);
+  });
+  const finOrder = { french: 0, ombre: 1, glitter: 2, solid: 3 };
+  groups.sort((a, b) => {
+    const ab = a.color === base ? 0 : 1, bb = b.color === base ? 0 : 1;
+    if (ab !== bb) return ab - bb;
+    return (finOrder[a.finish] || 0) - (finOrder[b.finish] || 0);
+  });
+
+  const fingers = (arr) => arr.map((i) => FINGER_NAMES[i]).join("、");
+  const parts = [];
+
+  if (groups.length === 1 && groups[0].idx.length === 5) {
+    const g = groups[0];
+    parts.push(g.finish === "solid" ? "五只都涂纯色" : `五只都做${finishWord[g.finish]}`);
+    if (g.decor !== "none") parts.push(`五只都配${decorPhrase(g.decor)}`);
+  } else {
+    groups.forEach((g) => {
+      const f = fingers(g.idx);
+      let s;
+      if (g.color === base) {
+        s = (g.finish === "solid" ? `${f}纯色` : `${f}做${finishWord[g.finish]}`);
+        if (g.decor !== "none") s += `、配${decorPhrase(g.decor)}`;
+      } else {
+        s = `${f}换成${colorName(g.color)}`;
+        if (g.finish !== "solid") s += `做${finishWord[g.finish]}`;
+        if (g.decor !== "none") s += `，配${decorPhrase(g.decor)}`;
+      }
+      parts.push(s);
+    });
   }
-  return "想要" + bits.join("；") + "。";
+  return `底色${colorName(base)}，${parts.join("；")}。`;
 }
 
 /* ================= 流程 ================= */
@@ -1909,6 +2232,10 @@ function startOrder() {
   decorShape = null;
   hintNail = -1;
   hintDiag = null;
+  // 第 1–3 单默认开虚线圈，第 4 单起默认关；玩家手动开关过就按存档
+  let savedHint = null;
+  try { savedHint = localStorage.getItem("nail_hint_on"); } catch (e) {}
+  hintOn = savedHint === null ? state.level < 3 : savedHint === "1";
   setBrush("mid");
   $("#order-card").classList.remove("hidden");
   $("#free-banner").classList.add("hidden");
@@ -1917,18 +2244,20 @@ function startOrder() {
   $("#progress").textContent = `第 ${state.level + 1} 单`;
   $("#money").textContent = `¥${state.total}`;
 
-  const name = CUSTOMERS[state.level % CUSTOMERS.length];
+  const name = state.order.name || CUSTOMERS[state.level % CUSTOMERS.length];
   $("#cust-name").textContent = name;
+  $("#cust-line").textContent = state.order.line || "";
   $("#order-text").textContent = state.order.text;
   drawAvatar($("#avatar"), name);
 
+  lastAct = Date.now();
   show("play");
   renderRef();
   renderHand();
   syncTools();
   refreshHints();
   syncHintChip();
-  showHintCoach();
+  ensurePulse();
 }
 
 function startFree() {
@@ -2051,6 +2380,7 @@ function diagnose() {
     const tgt = PALETTE_RGB.find((c) => c.id === t.color) || PALETTE_RGB[0];
     const counts = {};
     const countsBody = {}; // 甲根 + 甲身（渐变的指尖本来就该更浅，不参与主体色判定）
+    const tipIds = [];     // 指尖分类后的颜色，用来和「本甲主体色」比深浅
     s.items.forEach((it) => {
       const a = data[it.off + 3];
       if (a < 130) return;
@@ -2071,32 +2401,35 @@ function diagnose() {
       const pc = classifyColor(Math.round(r), Math.round(gg), Math.round(b));
       counts[pc.id] = (counts[pc.id] || 0) + 1;
       if (it.zone !== 0) countsBody[pc.id] = (countsBody[pc.id] || 0) + 1;
+      else tipIds.push(pc);
       if (pc.id === t.color) { g.base++; if (it.zone === 2) g.lowBase++; }
       if (pc.id === "ivory") { g.white++; if (it.zone === 0) g.tipWhite++; }
-      if (it.zone === 0 && hueGap(pc.hsl.h, tgt.hsl.h) <= 26 && pc.hsl.l > tgt.hsl.l + 0.055) g.tipLight++;
     });
     let dom = null, dc = 0;
     Object.keys(counts).forEach((k) => { if (counts[k] > dc) { dc = counts[k]; dom = k; } });
     let domBody = null, dcBody = 0;
     Object.keys(countsBody).forEach((k) => { if (countsBody[k] > dcBody) { dcBody = countsBody[k]; domBody = k; } });
     g.dom = t.finish === "ombre" ? (domBody || dom) : dom;
+    // 渐变：指尖相对「本甲主体色」更浅多少（不和客人想要的目标色比，涂错了只看样式）
+    const bodyRef = PALETTE_RGB.find((c) => c.id === (domBody || dom)) || tgt;
+    const tipLightN = tipIds.filter((pc) => hueGap(pc.hsl.h, bodyRef.hsl.h) <= 26 && pc.hsl.l > bodyRef.hsl.l + 0.055).length;
     const rBase = g.base / g.total, rCov = g.covered / g.total;
     const rWhite = g.white / g.total;
     const rTipW = g.tipWhite / Math.max(1, g.tip);
-    const rLowB = g.lowBase / Math.max(1, g.low);
-    const rTipL = g.tipLight / Math.max(1, g.tip);
+    const rTipL = tipLightN / Math.max(1, g.tip);
 
     // 颜色：甲面上占得最多的必须是客人点的那一支色（渐变看甲根+甲身的主体色）
     const domForColor = t.finish === "ombre" ? (domBody || dom) : dom;
-    g.colorOk = domForColor === t.color && rBase >= 0.25;
+    g.colorOk = domForColor === t.color && rBase >= 0.40;
 
-    // 样式
+    // 样式：和颜色解耦，任何一种样式都不认识「颜色对不对」
     if (t.finish === "french") {
-      g.finishOk = rTipW >= 0.30 && rLowB >= 0.25;
+      // 指尖象牙白够了，甲面有底色涂满就行——底色是什么颜色由颜色分管
+      g.finishOk = rTipW >= 0.30 && rCov >= 0.40;
     } else if (t.finish === "ombre") {
-      g.finishOk = rCov >= 0.55 && rBase >= 0.22 && rTipL >= 0.12;
+      g.finishOk = rCov >= 0.55 && rTipL >= 0.12;
     } else if (t.finish === "glitter") {
-      g.finishOk = rBase >= 0.30 && stats[i].glitter >= 12;
+      g.finishOk = rCov >= 0.50 && stats[i].glitter >= 12;
     } else {
       // 纯色：只看涂满没涂满；颜色对不对由颜色分单独判，涂错色只扣一分
       g.finishOk = rCov >= 0.55 && rWhite <= 0.20;
@@ -2126,11 +2459,13 @@ function deliver() {
   state.total += money;
 
   const note = {
-    3: "分毫不差。她拍了两张照，说下次还来。",
-    2: "大体像了，细节上还差一点。她笑着收下了。",
-    1: "她看了看自己的手，说还行，就那样吧。",
-    0: "她礼貌地笑了一下，说了句谢谢，没再看第二眼。",
+    3: "分毫不差。她把两只手翻来覆去看了三遍，拍照发了朋友圈。",
+    2: "大体是那个意思，细节上还差一点。她笑着收下了。",
+    1: "她看了看自己的手，说「还行」，就那样吧。",
+    0: "她把手收回去，笑了笑：「没事，下次再说吧。」",
   }[stars];
+
+  if (guideStep() === 2 && state.level === 0) setGuideStep(3);
 
   $("#res-kicker").textContent = `第 ${state.level + 1} 单 · ${pts}/15 分`;
   $("#stars").textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
@@ -2147,7 +2482,7 @@ function deliver() {
       const painted = g.dom && COLOR_MAP[g.dom] ? COLOR_MAP[g.dom].name : "";
       why.push(painted ? `颜色涂成${painted}，她要${(COLOR_MAP[t.color] || {}).name}` : "颜色没涂");
     }
-    if (!g.finishOk) why.push(`${FINISH_HINT[t.finish]}没做到`);
+    if (!g.finishOk && (g.colorOk || t.finish !== "solid")) why.push(`${FINISH_HINT[t.finish]}没做到`);
     if (!g.decorOk) why.push(t.decor === "none" ? "多加了装饰" : `装饰不够（要${DECOR_NEED[t.decor]}颗${DECOR_FAMILY_NAMES[t.decor]}）`);
     const key = why.join("；");
     if (!groups.has(key)) groups.set(key, []);
@@ -2157,7 +2492,7 @@ function deliver() {
   groups.forEach((names, why) => {
     misses.push(`${names.length === 5 ? "五只甲" : names.join("、")}：${why}`);
   });
-  $("#res-detail").textContent = misses.join("　");
+  $("#res-detail").textContent = misses.length ? "对照一下：" + misses.join("　") : "";
 
   drawPaintedHand($("#res-yours"), 170);
   drawHand($("#res-target"), state.order.design, { width: 170 });
@@ -2225,5 +2560,18 @@ syncTools();
 if (location.hash === "#play") startOrder();
 if (location.hash === "#free") startFree();
 
-/* 截图 / 自测入口：只读几个句柄，给 tools/shot.html 用 */
-window.__nail = { IMG_W, IMG_H, NAILS, COLOR_MAP, state, brush, startOrder, deliver, setBrush, diagnose, renderHand };
+/* 自测 / 自动化入口：验收脚本通过 window.__nail 读内部状态，游戏本身不用它 */
+window.__nail = {
+  ART, COMPOSE, NAILS, IMG_W, IMG_H, actx, cctx,
+  composeArt, paintNailArt, paintSegment, strokeTaper, polishFilm,
+  diagnose, score, makeOrder, describe, state, rebuildArt, clearArt, brush, setBrush,
+  COLOR_MAP, PALETTE_RGB, FINGER_NAMES,
+  getOps: () => ops,
+  getDecors: () => decors,
+  getHintOn: () => hintOn,
+  getLive: () => live,
+  startOrder,
+  renderHand,
+  deliver,
+  setLevel: (n) => { state.level = n; },
+};

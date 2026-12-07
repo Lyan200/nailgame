@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>指尖小铺 · 截图驱动</title>
+<style>
+  html,body{margin:0;padding:0;background:#fbf7f3}
+  iframe{display:block;width:390px;height:844px;border:0;overflow:hidden}
+</style>
+</head>
+<body>
+<iframe id="game"></iframe>
+<script>
+const mode = new URLSearchParams(location.search).get("mode") || "guide";
+const f = document.getElementById("game");
+const loaded = new Promise((r) => { f.onload = r; });
+f.src = "../index.html#play";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  await loaded;
+  const w = f.contentWindow;
+  // 等引擎和手图就绪
+  for (let i = 0; i < 120 && !(w.__nail && w.__nail.IMG_W); i++) await sleep(50);
+  const N = w.__nail;
+  await sleep(300);
+
+  // 每次都是全新存档，避免引导/提示开关被上一次运行污染
+  try { w.localStorage.clear(); } catch (e) {}
+  N.state.level = /^ombre/.test(mode) ? 2 : 0;
+  w.setGuideStep(0);
+  w.startOrder();
+  await sleep(200);
+
+  const cv = w.document.querySelector("#hand");
+  const IMG_W = N.IMG_W, IMG_H = N.IMG_H;
+  function client(x, y) {
+    const r = cv.getBoundingClientRect();
+    return { clientX: r.left + (x / IMG_W) * r.width, clientY: r.top + (y / IMG_H) * r.height };
+  }
+  function fire(type, x, y) {
+    const p = client(x, y);
+    cv.dispatchEvent(new w.PointerEvent(type, {
+      clientX: p.clientX, clientY: p.clientY,
+      pointerId: 11, pointerType: "touch", isPrimary: true,
+      bubbles: true, cancelable: true, buttons: type === "pointerup" ? 0 : 1,
+    }));
+  }
+  function imgPt(n, lx, ly) {
+    return [n.cx + lx * Math.cos(n.rot) - ly * Math.sin(n.rot),
+            n.cy + lx * Math.sin(n.rot) + ly * Math.cos(n.rot)];
+  }
+
+  const design = N.state.order.design;
+  const mid = design[2];
+  w.setBrush("mid");
+  N.brush.color = mid.color;
+
+  // 沿一只甲涂若干道（lx 偏移几道盖满）
+  async function paintNail(i, lyFrom, lyTo, liveOnly, offs) {
+    const n = N.NAILS[i];
+    offs = offs || [-0.43, -0.14, 0.145, 0.43];
+    for (const ofr of offs) {
+      const lx = ofr * n.w;
+      let [x0, y0] = imgPt(n, lx, lyFrom * n.h);
+      fire("pointerdown", x0, y0);
+      const steps = 14;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        const ly = (lyFrom + (lyTo - lyFrom) * t) * n.h;
+        const wob = Math.sin(t * 6) * 1.2;
+        const [x, y] = imgPt(n, lx + wob, ly);
+        fire("pointermove", x, y);
+        await sleep(4);
+      }
+      if (!(liveOnly && ofr === offs[offs.length - 1])) fire("pointerup", 0, 0);
+      await sleep(10);
+    }
+  }
+
+  if (mode === "guide") {
+    // 首单引导：箭头气泡 + 一只虚线圈，不动笔
+  } else if (mode === "live" || mode === "after") {
+    for (const i of [4, 3, 1, 0]) await paintNail(i, -0.56, 0.52, false);
+    // 中指：一道只涂到一半的笔
+    await paintNail(2, -0.56, 0.14, mode === "live", [0]);
+  } else if (mode === "result") {
+    for (const i of [0, 1, 2, 3, 4]) await paintNail(i, -0.56, 0.52, false);
+    await sleep(200);
+    w.deliver();
+  } else if (mode === "mismatch") {
+    // 故意涂错一阶：同色系相邻色号，验证判色只扣颜色分（10/15）
+    const fam = mid.color.replace(/\d+$/, "");
+    const i0 = parseInt(mid.color.replace(/^[a-z]+/, ""), 10);
+    const alt = fam + (i0 < 4 ? i0 + 1 : i0 - 1);
+    N.brush.color = alt;
+    for (const i of [0, 1, 2, 3, 4]) await paintNail(i, -0.56, 0.52, false);
+    await sleep(200);
+    w.deliver();
+  } else if (mode === "ombre" || mode === "ombrepanel" || mode === "ombreresult") {
+    // 渐变正确涂法：整片主体色，再用软边笔在指尖晕一档更浅的同色
+    const base = mid.color;
+    const fam = base.replace(/\d+$/, "");
+    const i0 = parseInt(base.replace(/^[a-z]+/, ""), 10);
+    const light = fam + Math.max(1, i0 - 2);
+    N.brush.color = base;
+    w.setBrush("mid");
+    for (const i of [0, 1, 2, 3, 4]) await paintNail(i, -0.56, 0.52, false);
+    N.brush.color = light;
+    w.setBrush("soft");
+    for (const i of [0, 1, 2, 3, 4]) await paintNail(i, -0.60, -0.16, false, [-0.30, 0, 0.30]);
+    await sleep(200);
+    if (mode === "ombrepanel") { w.openSheet("hint"); await sleep(300); }
+    if (mode === "ombreresult") { w.deliver(); await sleep(300); }
+    let dg = {};
+    try { dg = N.diagnose()[2]; } catch (e) {}
+    window.__diag = " c=" + (dg.colorOk ? 1 : 0) + " f=" + (dg.finishOk ? 1 : 0);
+  }
+
+  // 虚拟时间会一路跑完预算，把「6 秒无操作」计时撞过去；截屏前重置并冻结时间
+  try { w.touchAct(); } catch (e) {}
+  const frozen = w.Date.now();
+  w.Date.now = () => frozen;
+  await sleep(500);
+  document.title = "SHOT " + mode + (window.__diag || "");
+})();
+</script>
+</body>
+</html>
