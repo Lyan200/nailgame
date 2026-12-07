@@ -142,14 +142,32 @@ h1{
 .res-cols canvas{border-radius:14px;background:#f6efe8}
 .res-cap{font-size:11.5px;color:#b3a69a}
 .res-note{font-size:13.5px;color:#5d534a;line-height:1.75;margin:14px 2px 2px;text-align:center}
+.res-detail{font-size:12px;color:#a9574a;text-align:center;margin:7px 2px 0;line-height:1.7}
+
+/* ---------- 提示面板 ---------- */
+.hint-sum{font-size:12.5px;color:#5d534a;line-height:1.65;margin:6px 0 2px}
+.hint-target{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0 4px}
+.hint-color{display:flex;align-items:center;gap:6px;background:#f7f0ea;border-radius:10px;padding:5px 9px;font-size:12px;color:#5d534a}
+.hint-color i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);flex:none}
+.hint-color em{font-style:normal;font-size:10.5px;color:#a89b8f}
+.hint-rows{display:flex;flex-direction:column;gap:6px;padding:8px 0 2px}
+.hint-row{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:8px 10px;font-family:inherit;cursor:pointer;width:100%}
+.hint-row.done{background:#f3f8f3;border-color:#dbe8db}
+.hint-row.on{border-color:#e6c2c9;box-shadow:0 0 0 1px #e6c2c9}
+.hint-row b{flex:none;width:44px;font-size:13px;color:#3d352e}
+.hint-row .hrs{display:flex;flex-wrap:wrap;gap:4px}
+.hint-row .hr{font-size:11px;padding:1px 6px;border-radius:999px;background:#f4ede7;color:#7a6c60}
+.hint-row .hr.y{background:#e8f1e6;color:#4c7a44}
+.hint-row .hr.n{background:#f9e9e6;color:#a9574a}
+#hint-show{margin-top:12px;width:100%;padding:10px;font-size:13px}
 
 #result .primary{margin-top:18px}
 #result .ghost{margin-top:8px}
 /* ---------- 底部工具条 + 工具面板（始终可见） ---------- */
 .dock{
   position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:60;
-  display:flex;gap:6px;width:min(520px,100%);
-  padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+  display:flex;gap:5px;width:min(520px,100%);
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom));
   background:rgba(251,247,243,.97);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
   border-top:1px solid var(--line);
 }

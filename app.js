@@ -246,6 +246,64 @@ const COMPOSE = document.createElement("canvas");
 COMPOSE.width = IMG_W; COMPOSE.height = IMG_H;
 const cctx = COMPOSE.getContext("2d");
 
+/* 指甲油漆面膜：在「已涂到的漆面」上叠刷纹、圆柱明暗和湿亮，
+   不管玩家怎么涂，干了都像一层真指甲油 */
+const FILM = document.createElement("canvas");
+FILM.width = IMG_W; FILM.height = IMG_H;
+const fctx = FILM.getContext("2d");
+
+function polishFilm() {
+  fctx.setTransform(1, 0, 0, 1, 0, 0);
+  fctx.globalCompositeOperation = "source-over";
+  fctx.globalAlpha = 1;
+  fctx.clearRect(0, 0, IMG_W, IMG_H);
+  fctx.drawImage(ART, 0, 0);
+  fctx.globalCompositeOperation = "source-atop"; // 只叠在漆面上，不碰甲床
+  NAILS.forEach((n, i) => {
+    fctx.save();
+    fctx.translate(n.cx, n.cy);
+    fctx.rotate(n.rot);
+    const w = n.w, h = n.h;
+
+    // 圆柱明暗：两边略深
+    const g = fctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, "rgba(40,20,16,.15)");
+    g.addColorStop(0.20, "rgba(255,255,255,.09)");
+    g.addColorStop(0.52, "rgba(255,255,255,.02)");
+    g.addColorStop(0.80, "rgba(255,255,255,.09)");
+    g.addColorStop(1, "rgba(40,20,16,.17)");
+    fctx.fillStyle = g;
+    fctx.fillRect(-w / 2, -h / 2, w, h);
+
+    // 刷纹：顺着甲长方向的细线，每条深浅不同
+    const rnd = mulberry32(9001 + i * 137);
+    for (let k = 0; k < 11; k++) {
+      const x = -w / 2 + rnd() * w;
+      const a = 0.025 + rnd() * 0.05;
+      fctx.strokeStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(24,12,10,${a})`;
+      fctx.lineWidth = 0.7 + rnd() * 1.1;
+      fctx.beginPath();
+      fctx.moveTo(x + (rnd() - 0.5) * 2, -h * 0.5);
+      fctx.lineTo(x + (rnd() - 0.5) * 6, h * 0.5);
+      fctx.stroke();
+    }
+
+    // 湿亮高光
+    const hg = fctx.createLinearGradient(-w * 0.45, -h * 0.5, w * 0.1, h * 0.2);
+    hg.addColorStop(0, "rgba(255,255,255,.40)");
+    hg.addColorStop(0.5, "rgba(255,255,255,.05)");
+    hg.addColorStop(1, "rgba(255,255,255,0)");
+    fctx.fillStyle = hg;
+    fctx.beginPath();
+    fctx.ellipse(-w * 0.12, -h * 0.16, w * 0.22, h * 0.30, -0.3, 0, Math.PI * 2);
+    fctx.fill();
+
+    fctx.restore();
+  });
+  fctx.globalCompositeOperation = "source-over";
+  return FILM;
+}
+
 let ops = [];        // 所有画笔操作，用于撤销 / 重放
 let decors = [];     // 已放下的装饰
 let stats = [];      // 每只甲上的闪粉粒数
@@ -262,7 +320,7 @@ function composeArt() {
   cctx.globalCompositeOperation = "source-over";
   cctx.globalAlpha = 1;
   cctx.clearRect(0, 0, IMG_W, IMG_H);
-  cctx.drawImage(ART, 0, 0);
+  cctx.drawImage(polishFilm(), 0, 0);
 
   decors.forEach((dc) => {
     const n = NAILS[dc.d];
@@ -279,9 +337,9 @@ function composeArt() {
     cctx.translate(n.cx, n.cy);
     cctx.rotate(n.rot);
     const g = cctx.createLinearGradient(-n.w / 2, -n.h / 2, n.w * 0.25, n.h * 0.35);
-    g.addColorStop(0, "rgba(255,255,255,.20)");
-    g.addColorStop(0.55, "rgba(255,255,255,.03)");
-    g.addColorStop(1, "rgba(60,30,20,.05)");
+    g.addColorStop(0, "rgba(255,255,255,.10)");
+    g.addColorStop(0.55, "rgba(255,255,255,.02)");
+    g.addColorStop(1, "rgba(60,30,20,.04)");
     cctx.fillStyle = g;
     cctx.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
     cctx.restore();
@@ -915,17 +973,47 @@ function lineSeg(ctx, x0, y0, x1, y1) {
   ctx.stroke();
 }
 
+/* 同一段笔画每次画出来都一样（撤销重放不能变位置） */
+function rndAt(a, b) {
+  const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return t - Math.floor(t);
+}
+
+/* 指甲油刷：一笔下去是一层有厚度的漆——横截面中间实、两边压深；
+   干了以后的刷纹和湿亮由 composeArt 里的漆面膜统一叠上去 */
+function paintPolishStroke(o, x0, y0, x1, y1) {
+  const col = hexOf(o.color);
+  const dx = x1 - x0, dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 0.0001;
+  const nx = -dy / len, ny = dx / len;
+  const W = o.size, sd = o.seed || 0;
+
+  actx.save();
+  actx.lineCap = "round";
+  actx.lineJoin = "round";
+  actx.globalCompositeOperation = "source-over";
+
+  actx.globalAlpha = 1;
+  actx.strokeStyle = col;
+  actx.lineWidth = W;
+  lineSeg(actx, x0, y0, x1, y1);
+
+  actx.restore();
+}
+
 /* 把一段笔画真正画到 ART 上（live 时）；撤销重放也走这里 */
 function paintSegment(o, x0, y0, x1, y1) {
   if (o.mode === "glitter") {
     const len = Math.hypot(x1 - x0, y1 - y0);
     const count = Math.max(2, Math.round(len / 2.2));
+    const sd = o.seed || 0;
     for (let i = 0; i < count; i++) {
-      const t = Math.random();
-      const x = x0 + (x1 - x0) * t + (Math.random() - 0.5) * o.size * 1.5;
-      const y = y0 + (y1 - y0) * t + (Math.random() - 0.5) * o.size * 1.5;
-      const s = 0.6 + Math.random() * 1.6;
-      const col = Math.random() > 0.42 ? "#ffffff" : (Math.random() > 0.45 ? "#ffe9b0" : "#e6edf6");
+      const t = rndAt(x0 * 0.37 + i * 1.7, y0 * 0.61 + sd + i * 2.3);
+      const x = x0 + (x1 - x0) * t + (rndAt(x0 * 0.73 + i * 3.9, y0 * 0.19 + sd + i * 5.1) - 0.5) * o.size * 1.5;
+      const y = y0 + (y1 - y0) * t + (rndAt(x0 * 0.11 + i * 5.3, y0 * 0.89 + sd + i * 7.7) - 0.5) * o.size * 1.5;
+      const s = 0.6 + rndAt(x0 * 0.29 + i * 9.1, y0 * 0.47 + sd + i * 4.3) * 1.6;
+      const rr = rndAt(x0 * 0.53 + i * 2.9, y0 * 0.83 + sd + i * 6.1);
+      const col = rr > 0.42 ? "#ffffff" : (rr > 0.24 ? "#ffe9b0" : "#e6edf6");
       o.specks.push([x, y, s, col]);
       drawSpeck(x, y, s, col);
       const d = nailAt(x, y);
@@ -934,16 +1022,11 @@ function paintSegment(o, x0, y0, x1, y1) {
     return;
   }
 
-  actx.save();
-  actx.lineCap = "round";
-  actx.lineJoin = "round";
-  if (o.mode === "eraser") {
-    actx.globalCompositeOperation = "destination-out";
-    actx.globalAlpha = 1;
-    actx.strokeStyle = "rgba(0,0,0,1)";
-    actx.lineWidth = o.size;
-    lineSeg(actx, x0, y0, x1, y1);
-  } else if (o.mode === "soft") {
+  if (o.mode === "soft") {
+    actx.save();
+    actx.lineCap = "round";
+    actx.lineJoin = "round";
+    actx.globalCompositeOperation = "source-over";
     actx.strokeStyle = hexOf(o.color);
     actx.globalAlpha = 0.14;
     actx.lineWidth = o.size * 2.1;
@@ -954,14 +1037,24 @@ function paintSegment(o, x0, y0, x1, y1) {
     actx.globalAlpha = 0.85;
     actx.lineWidth = o.size * 0.55;
     lineSeg(actx, x0, y0, x1, y1);
-  } else {
-    actx.globalCompositeOperation = "source-over";
+    actx.restore();
+    return;
+  }
+
+  if (o.mode === "eraser") {
+    actx.save();
+    actx.lineCap = "round";
+    actx.lineJoin = "round";
+    actx.globalCompositeOperation = "destination-out";
     actx.globalAlpha = 1;
-    actx.strokeStyle = hexOf(o.color);
+    actx.strokeStyle = "rgba(0,0,0,1)";
     actx.lineWidth = o.size;
     lineSeg(actx, x0, y0, x1, y1);
+    actx.restore();
+    return;
   }
-  actx.restore();
+
+  paintPolishStroke(o, x0, y0, x1, y1);
 }
 function drawSpeck(x, y, s, col) {
   actx.save();
@@ -1073,7 +1166,7 @@ const sheetEl = $("#sheet"), sheetMask = $("#sheet-mask");
 function setSheetTab(tab) {
   sheetTab = tab;
   $$(".stab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
-  ["color", "brush", "decor"].forEach((t) => {
+  ["color", "brush", "decor", "hint"].forEach((t) => {
     const p = $("#panel-" + t);
     if (p) p.classList.toggle("hidden", t !== tab);
   });
@@ -1084,6 +1177,7 @@ function openSheet(tab) {
   setSheetTab(tab);
   sheetEl.classList.remove("hidden");
   sheetMask.classList.remove("hidden");
+  if (tab === "hint") renderHintPanel();
 }
 
 function closeSheet() {
@@ -1094,10 +1188,165 @@ function closeSheet() {
 $("#dock-color").onclick = () => openSheet("color");
 $("#dock-brush").onclick = () => openSheet("brush");
 $("#dock-decor").onclick = () => openSheet("decor");
+$("#dock-hint").onclick = () => {
+  if (state.screen !== "play") return;
+  if (sheetTab === "hint" && !sheetEl.classList.contains("hidden")) { closeSheet(); return; }
+  hintOn = true;
+  openSheet("hint");
+  scheduleRender();
+};
+$("#hint-show").onclick = () => { hintOn = !hintOn; syncHintChip(); scheduleRender(); };
 $("#sheet-done").onclick = closeSheet;
 sheetMask.onclick = closeSheet;
 $$(".stab").forEach((b) => (b.onclick = () => setSheetTab(b.dataset.tab)));
 $("#decor-off").onclick = () => { decorShape = null; syncTools(); closeSheet(); };
+
+/* ================= 提示：每只甲还差什么，点一下看成品 ================= */
+
+let hintOn = true;
+let hintNail = -1;
+let hintDiag = null;
+
+const FINISH_NAME = { solid: "纯色", french: "法式", ombre: "渐变", glitter: "细闪" };
+const FINISH_HINT = { solid: "整片涂满", french: "指尖涂象牙白", ombre: "指尖晕一层浅色", glitter: "撒一层细闪" };
+
+function colorPath(id) {
+  const c = COLOR_MAP[id];
+  if (!c) return "";
+  if (c.fam === "special") return `颜色 → 特殊 → ${c.name}`;
+  const f = FAMILIES.find((x) => x.key === c.fam);
+  const i = Math.max(0, parseInt(c.id.slice(f.key.length), 10) - 1);
+  return `颜色 → ${f.name} → 第 ${i + 1} 个「${SHADE_TAGS[i]}」`;
+}
+
+function todoFor(g, i) {
+  const t = state.order.design[i];
+  const bits = [];
+  if (!g.colorOk) bits.push(`涂${(COLOR_MAP[t.color] || {}).name}`);
+  if (!g.finishOk) bits.push(FINISH_HINT[t.finish]);
+  if (!g.decorOk) bits.push(t.decor === "none" ? "别加装饰" : `加${DECOR_NEED[t.decor]}颗${DECOR_FAMILY_NAMES[t.decor]}`);
+  return bits;
+}
+
+function refreshHints() {
+  hintDiag = state.order ? diagnose() : null;
+  updateGuidance();
+  if (sheetTab === "hint" && sheetEl && !sheetEl.classList.contains("hidden")) renderHintPanel();
+}
+
+function updateGuidance() {
+  const el = $("#hint");
+  if (!el) return;
+  if (state.free || !state.order) {
+    el.textContent = "自由设计：选颜色直接涂，装饰点一下放在甲面上。";
+    return;
+  }
+  const g = hintDiag || diagnose();
+  let idx = -1;
+  for (let i = 0; i < g.length; i++) if (g[i].pts < 3) { idx = i; break; }
+  if (idx < 0) { el.textContent = "五只都做好了，点「交货」。"; return; }
+  const todo = todoFor(g[idx], idx);
+  el.textContent = `下一步 · ${FINGER_NAMES[idx]}：${todo.join("，")}`;
+}
+
+function renderHintPanel() {
+  const box = $("#hint-rows");
+  if (!box) return;
+  box.innerHTML = "";
+  const sum = $("#hint-summary");
+  if (!state.order) {
+    if (sum) sum.textContent = "自由设计：想怎么涂就怎么涂。";
+    if ($("#hint-target")) $("#hint-target").innerHTML = "";
+    return;
+  }
+  const g = hintDiag || diagnose();
+  if (sum) sum.textContent = state.order.text;
+
+  const tgtBox = $("#hint-target");
+  if (tgtBox) {
+    tgtBox.innerHTML = "";
+    const seen = new Set();
+    state.order.design.forEach((t) => {
+      if (seen.has(t.color)) return;
+      seen.add(t.color);
+      const c = COLOR_MAP[t.color];
+      const chip = document.createElement("div");
+      chip.className = "hint-color";
+      chip.innerHTML = `<i style="background:${c.hex}"></i><span>${c.name}</span><em>${colorPath(t.color)}</em>`;
+      tgtBox.appendChild(chip);
+    });
+  }
+
+  g.forEach((gi, i) => {
+    const t = state.order.design[i];
+    const row = document.createElement("button");
+    row.className = "hint-row" + (gi.pts >= 3 ? " done" : "") + (hintNail === i ? " on" : "");
+    const bits = [
+      `<span class="hr ${gi.colorOk ? "y" : "n"}">颜色 · ${(COLOR_MAP[t.color] || {}).name}${gi.colorOk ? " ✓" : " ✗"}</span>`,
+      `<span class="hr ${gi.finishOk ? "y" : "n"}">样式 · ${FINISH_NAME[t.finish]}${gi.finishOk ? " ✓" : " ✗"}</span>`,
+      `<span class="hr ${gi.decorOk ? "y" : "n"}">装饰 · ${t.decor === "none" ? "不加" : DECOR_FAMILY_NAMES[t.decor]}${gi.decorOk ? " ✓" : " ✗"}</span>`,
+    ];
+    row.innerHTML = `<b>${FINGER_NAMES[i]}</b><span class="hrs">${bits.join("")}</span>`;
+    row.onclick = () => {
+      hintNail = hintNail === i ? -1 : i;
+      hintOn = true;
+      closeSheet();
+      scheduleRender();
+    };
+    box.appendChild(row);
+  });
+  syncHintChip();
+}
+
+function syncHintChip() {
+  const b = $("#hint-show");
+  if (b) b.textContent = "手上的提示：" + (hintOn ? "开" : "关");
+}
+
+/* 手上画的提示：还没做好的甲画虚线圈，点过的那只上面叠一层成品 */
+function drawHintOverlay(ctx) {
+  if (!hintOn || state.screen !== "play" || !state.order) return;
+  const g = hintDiag || diagnose();
+  NAILS.forEach((n, i) => {
+    const gi = g[i];
+    const done = gi && gi.pts >= 3;
+    if (done && hintNail !== i) return;
+    const sel = hintNail === i;
+    ctx.save();
+    ctx.translate(n.cx, n.cy);
+    ctx.rotate(n.rot);
+    nailPath(ctx, 0, 0, n.w * 1.20, n.h * 1.12);
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = sel ? 3.2 : 2.2;
+    ctx.strokeStyle = sel ? "rgba(176,86,106,1)" : "rgba(176,86,106,.55)";
+    ctx.stroke();
+    ctx.restore();
+  });
+  if (hintNail >= 0 && hintNail < NAILS.length) drawTargetGhost(ctx, hintNail);
+}
+
+function drawTargetGhost(ctx, d) {
+  const n = NAILS[d];
+  const t = state.order.design[d];
+  const size = Math.ceil(Math.max(n.w, n.h) * 1.7);
+  const ox = Math.round(n.cx - size / 2), oy = Math.round(n.cy - size / 2);
+  const o = scratchCtx();
+  o.setTransform(1, 0, 0, 1, 0, 0);
+  o.globalCompositeOperation = "source-over";
+  o.clearRect(ox, oy, size, size);
+  o.save();
+  o.translate(n.cx, n.cy);
+  o.rotate(n.rot);
+  paintNailArt(o, n.w, n.h, t, d * 977 + 13);
+  o.restore();
+  o.globalCompositeOperation = "destination-in";
+  o.drawImage(MASK_IMG, ox, oy, size, size, ox, oy, size, size);
+  o.globalCompositeOperation = "source-over";
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.drawImage(scratch, ox, oy, size, size, ox, oy, size, size);
+  ctx.restore();
+}
 
 /* ================= 渲染 ================= */
 
@@ -1113,6 +1362,8 @@ function renderHand() {
   const wrap = $(".hand-wrap");
   handW = Math.min(400, Math.max(260, wrap.clientWidth - 8));
   drawPaintedHand($("#hand"), handW);
+  const ctx = $("#hand").getContext("2d");
+  if (ctx) drawHintOverlay(ctx);
 }
 
 let rafPending = false;
@@ -1307,11 +1558,15 @@ function syncTools() {
   if ($("#decor-name")) {
     $("#decor-name").textContent = shp ? `现在放：${shp.name} · ${vv.name}` : "现在放：不装饰";
   }
-  $("#hint").textContent = decorShape
-    ? "点指甲放装饰；再点一次形状键就取消。"
-    : brush.mode === "eraser"
-      ? "在指甲上来回擦。"
-      : "手指直接在指甲上涂；白色涂指尖就是法式。";
+  if (state.order) {
+    updateGuidance();
+  } else {
+    $("#hint").textContent = decorShape
+      ? "点指甲放装饰；再点一次形状键就取消。"
+      : brush.mode === "eraser"
+        ? "在指甲上来回擦。"
+        : "手指直接在指甲上涂；白色涂指尖就是法式。";
+  }
 }
 
 /* ================= 手指绘画 ================= */
@@ -1338,6 +1593,7 @@ function beginStroke(ev) {
     const op = { type: "decor", decor: decorShape, variant: decorVariant, d, lx, ly };
     ops.push(op);
     decors.push({ type: op.decor, variant: op.variant, d, lx, ly });
+    refreshHints();
     scheduleRender();
     return;
   }
@@ -1347,6 +1603,7 @@ function beginStroke(ev) {
     mode: brush.mode,
     color: brush.color,
     size: brush.size,
+    seed: (Math.random() * 1e6) | 0,
     points: [[x, y]],
     specks: [],
   };
@@ -1367,7 +1624,12 @@ function moveStroke(ev) {
   scheduleRender();
 }
 
-function endStroke() { live = null; }
+function endStroke() {
+  if (!live) return;
+  live = null;
+  refreshHints();
+  scheduleRender();
+}
 
 handCanvas.addEventListener("pointerdown", (ev) => {
   const [x, y] = toImage(ev);
@@ -1392,6 +1654,7 @@ $("#undo").onclick = () => {
   if (!ops.length) return;
   ops.pop();
   rebuildArt();
+  refreshHints();
   scheduleRender();
 };
 $("#clear").onclick = () => {
@@ -1399,6 +1662,7 @@ $("#clear").onclick = () => {
   actx.clearRect(0, 0, IMG_W, IMG_H);
   decors = [];
   resetStats();
+  refreshHints();
   scheduleRender();
 };
 
@@ -1462,6 +1726,8 @@ function startOrder() {
   state.order = makeOrder(state.level);
   clearArt();
   decorShape = null;
+  hintNail = -1;
+  hintDiag = null;
   setBrush("mid");
   $("#order-card").classList.remove("hidden");
   $("#free-banner").classList.add("hidden");
@@ -1479,6 +1745,8 @@ function startOrder() {
   renderRef();
   renderHand();
   syncTools();
+  refreshHints();
+  syncHintChip();
 }
 
 function startFree() {
@@ -1486,6 +1754,8 @@ function startFree() {
   state.order = null;
   clearArt();
   decorShape = null;
+  hintNail = -1;
+  hintDiag = null;
   setBrush("mid");
   $("#order-card").classList.add("hidden");
   $("#free-banner").classList.remove("hidden");
@@ -1496,6 +1766,8 @@ function startFree() {
   show("play");
   renderHand();
   syncTools();
+  refreshHints();
+  syncHintChip();
 }
 
 /* ================= 打分：按真正涂到的甲面算 ================= */
@@ -1546,71 +1818,98 @@ function nailDecorCount(d) {
   return decors.filter((x) => x.d === d).length;
 }
 
-function score() {
-  let pts = 0;
+/* 109 色里找最接近的那一支：涂料本身就是色板上的颜色，
+   所以「对不对」就看甲面上占比最大的颜色是不是客人点的那一支，
+   不再用宽容的色相区间（以前把玫瑰·柔判成玫瑰·雪，涂错也给满分）。 */
+const PALETTE_RGB = COLORS.map((c) => {
+  const { r, g, b } = hexToRgb(c.hex);
+  return { id: c.id, hex: c.hex, r, g, b, hsl: rgb2hsl(r, g, b) };
+});
+const palCache = new Map();
+function classifyColor(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let v = palCache.get(key);
+  if (v) return v;
+  let best = PALETTE_RGB[0], bd = Infinity;
+  for (let i = 0; i < PALETTE_RGB.length; i++) {
+    const c = PALETTE_RGB[i];
+    const dr = r - c.r, dg = g - c.g, db = b - c.b;
+    const d = dr * dr * 2 + dg * dg * 4 + db * db * 3;
+    if (d < bd) { bd = d; best = c; }
+  }
+  if (palCache.size > 30000) palCache.clear();
+  palCache.set(key, best);
+  return best;
+}
+
+/* 逐只指甲体检：颜色、样式、装饰各算 1 分，顺便给提示用 */
+function diagnose() {
+  const out = NAILS.map((n, i) => ({
+    d: i, pts: 0, total: 0, covered: 0, base: 0, white: 0, tip: 0, tipWhite: 0, low: 0, lowBase: 0, tipLight: 0,
+    dom: null, colorOk: false, finishOk: false, decorOk: false,
+  }));
+  if (!state.order || !nailSamples) return out;
   const data = actx.getImageData(0, 0, IMG_W, IMG_H).data;
   state.order.design.forEach((t, i) => {
-    const s = nailSamples && nailSamples[i];
-    const need = { base: 0, white: 0, tipWhite: 0, lowBase: 0, covered: 0, tipLight: 0 };
-    const baseHex = hexToRgb(hexOf(t.color));
-    const tgt = rgb2hsl(baseHex.r, baseHex.g, baseHex.b);
-    if (s && s.total) {
-      s.items.forEach((it) => {
-        const a = data[it.off + 3];
-        if (a < 90) return;
-        need.covered++;
-        const r = data[it.off], g = data[it.off + 1], b = data[it.off + 2];
-        const px = rgb2hsl(r, g, b);
-        const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-        if (colorMatch(px, chroma, tgt)) {
-          need.base++;
-          if (it.zone === 2) need.lowBase++;
-        }
-        if (isWhite(px, chroma)) {
-          need.white++;
-          if (it.zone === 0) need.tipWhite++;
-        }
-        if (it.zone === 0 && px.l > tgt.l + 0.10) need.tipLight++;
-      });
-    }
-    const tot = Math.max(1, s ? s.total : 1);
-    const tip = Math.max(1, s ? s.tip : 1);
-    const low = Math.max(1, s ? s.low : 1);
-    const rBase = need.base / tot;
-    const rCov = need.covered / tot;
-    const rWhite = need.white / tot;
-    const rTipW = need.tipWhite / tip;
-    const rTipL = need.tipLight / tip;
-    const rLowB = need.lowBase / low;
+    const g = out[i];
+    const s = nailSamples[i];
+    if (!s || !s.total) return;
+    g.total = s.total; g.tip = s.tip; g.low = s.low;
+    const tgt = PALETTE_RGB.find((c) => c.id === t.color) || PALETTE_RGB[0];
+    const counts = {};
+    s.items.forEach((it) => {
+      const a = data[it.off + 3];
+      if (a < 130) return;
+      g.covered++;
+      const r = data[it.off], gg = data[it.off + 1], b = data[it.off + 2];
+      const pc = classifyColor(r, gg, b);
+      counts[pc.id] = (counts[pc.id] || 0) + 1;
+      if (pc.id === t.color) { g.base++; if (it.zone === 2) g.lowBase++; }
+      if (pc.id === "ivory") { g.white++; if (it.zone === 0) g.tipWhite++; }
+      if (it.zone === 0 && hueGap(pc.hsl.h, tgt.hsl.h) <= 26 && pc.hsl.l > tgt.hsl.l + 0.055) g.tipLight++;
+    });
+    let dom = null, dc = 0;
+    Object.keys(counts).forEach((k) => { if (counts[k] > dc) { dc = counts[k]; dom = k; } });
+    g.dom = dom;
+    const rBase = g.base / g.total, rCov = g.covered / g.total;
+    const rWhite = g.white / g.total;
+    const rTipW = g.tipWhite / Math.max(1, g.tip);
+    const rLowB = g.lowBase / Math.max(1, g.low);
+    const rTipL = g.tipLight / Math.max(1, g.tip);
 
-    // 1) 颜色对不对
-    if (rBase >= 0.28) pts++;
+    // 颜色：甲面上占得最多的必须是客人点的那一支色
+    g.colorOk = dom === t.color && rBase >= 0.25;
 
-    // 2) 样式到不到位
-    let ok = false;
+    // 样式
     if (t.finish === "french") {
-      ok = rTipW >= 0.30 && rLowB >= 0.22;
+      g.finishOk = rTipW >= 0.30 && rLowB >= 0.25;
     } else if (t.finish === "ombre") {
-      ok = rCov >= 0.55 && rBase >= 0.25 && rTipL >= 0.12;
+      g.finishOk = rCov >= 0.55 && rBase >= 0.22 && rTipL >= 0.12;
     } else if (t.finish === "glitter") {
-      ok = rBase >= 0.22 && stats[i].glitter >= 10;
+      g.finishOk = rBase >= 0.30 && stats[i].glitter >= 12;
     } else {
-      ok = rCov >= 0.60 && rBase >= 0.40 && rWhite <= 0.20;
+      g.finishOk = rBase >= 0.55 && rCov >= 0.55 && rWhite <= 0.15;
     }
-    if (ok) pts++;
 
-    // 3) 装饰（按种类算，放哪种形状都行）
+    // 装饰：不要装饰就得保持干净
     if (t.decor !== "none") {
-      if (countDecor(i, t.decor) >= DECOR_NEED[t.decor]) pts++;
-    } else if (nailDecorCount(i) === 0) {
-      pts++;
+      g.decorOk = countDecor(i, t.decor) >= DECOR_NEED[t.decor];
+    } else {
+      g.decorOk = nailDecorCount(i) === 0;
     }
+
+    g.pts = (g.colorOk ? 1 : 0) + (g.finishOk ? 1 : 0) + (g.decorOk ? 1 : 0);
   });
-  return pts;
+  return out;
+}
+
+function score() {
+  return diagnose().reduce((a, g) => a + g.pts, 0);
 }
 
 function deliver() {
-  const pts = score();
+  const diag = diagnose();
+  const pts = diag.reduce((a, g) => a + g.pts, 0);
   const stars = pts >= 15 ? 3 : pts >= 11 ? 2 : pts >= 6 ? 1 : 0;
   const money = [0, 40, 80, 120][stars];
   state.total += money;
@@ -1626,6 +1925,28 @@ function deliver() {
   $("#stars").textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
   $("#res-money").textContent = `收入 ¥${money}`;
   $("#res-note").textContent = note;
+
+  // 逐只指甲说清楚差在哪（一样的合并成一条），方便对照着看
+  const groups = new Map();
+  diag.forEach((g, i) => {
+    if (g.pts >= 3) return;
+    const t = state.order.design[i];
+    const why = [];
+    if (!g.colorOk) {
+      const painted = g.dom && COLOR_MAP[g.dom] ? COLOR_MAP[g.dom].name : "";
+      why.push(painted ? `颜色涂成${painted}，她要${(COLOR_MAP[t.color] || {}).name}` : "颜色没涂");
+    }
+    if (!g.finishOk) why.push(`${FINISH_HINT[t.finish]}没做到`);
+    if (!g.decorOk) why.push(t.decor === "none" ? "多加了装饰" : `装饰不够（要${DECOR_NEED[t.decor]}颗${DECOR_FAMILY_NAMES[t.decor]}）`);
+    const key = why.join("；");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(FINGER_NAMES[i]);
+  });
+  const misses = [];
+  groups.forEach((names, why) => {
+    misses.push(`${names.length === 5 ? "五只甲" : names.join("、")}：${why}`);
+  });
+  $("#res-detail").textContent = misses.join("　");
 
   drawPaintedHand($("#res-yours"), 140);
   drawHand($("#res-target"), state.order.design, { width: 140 });

@@ -76,6 +76,7 @@
         <div><canvas id="res-target"></canvas><span class="res-cap">她要的</span></div>
       </div>
       <p id="res-note" class="res-note"></p>
+      <p id="res-detail" class="res-detail"></p>
     </div>
     <button id="next" class="primary">下一位客人</button>
     <button id="home-btn" class="ghost wide">回小店</button>
@@ -88,6 +89,7 @@
   <button class="dock-btn" id="dock-color"><span class="dock-dot" id="dock-dot"></span><span>颜色</span></button>
   <button class="dock-btn" id="dock-brush"><span class="dock-ico">✎</span><span>笔</span></button>
   <button class="dock-btn" id="dock-decor"><span class="dock-ico">✦</span><span>装饰</span></button>
+  <button class="dock-btn" id="dock-hint"><span class="dock-ico">?</span><span>提示</span></button>
   <button class="dock-btn small" id="undo">撤销</button>
   <button class="dock-btn small" id="clear">重来</button>
   <button class="dock-btn cta" id="deliver">交货</button>
@@ -102,6 +104,7 @@
       <button class="stab on" data-tab="color">颜色</button>
       <button class="stab" data-tab="brush">笔</button>
       <button class="stab" data-tab="decor">装饰</button>
+      <button class="stab" data-tab="hint">提示</button>
     </div>
     <button id="sheet-done" class="sheet-done">收起</button>
   </div>
@@ -129,6 +132,16 @@
       <div id="shape-row" class="shape-row"></div>
       <div id="variant-row" class="variant-row"></div>
       <button id="decor-off" class="ghost mini">不装饰（关掉装饰）</button>
+    </div>
+    <div class="panel hidden" id="panel-hint">
+      <div class="tool-head">
+        <span class="tool-label">提示</span>
+        <span class="tool-cur">点一只甲，手上会叠一层成品给你看</span>
+      </div>
+      <p id="hint-summary" class="hint-sum"></p>
+      <div id="hint-target" class="hint-target"></div>
+      <div id="hint-rows" class="hint-rows"></div>
+      <button id="hint-show" class="ghost mini">手上的提示：开</button>
     </div>
   </div>
 </div>
