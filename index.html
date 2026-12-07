@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fbf7f3">
+<title>指尖小铺 · 美甲屋</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="page">
+
+  <!-- 封面 -->
+  <section id="home" class="screen">
+    <div class="home-top">
+      <div class="kicker">NAIL STUDIO</div>
+      <h1>指尖小铺</h1>
+      <p class="lede">一间开在巷子里的美甲屋。<br>听清客人的要求，把指甲涂成她想要的样子。</p>
+    </div>
+
+    <div class="home-hand"><canvas id="home-hand"></canvas></div>
+
+    <div class="home-actions">
+      <button id="start" class="primary">开始接单</button>
+      <button id="free" class="ghost wide">随便涂 —— 自己设计</button>
+    </div>
+
+    <div class="home-foot">
+      <div><span id="best">还没有接过单</span></div>
+    </div>
+  </section>
+
+  <!-- 游戏 -->
+  <section id="play" class="screen hidden">
+    <header class="bar">
+      <button id="quit" class="icon-btn">‹ 收工</button>
+      <span id="progress" class="progress">第 1 单</span>
+      <span id="money" class="money">¥0</span>
+    </header>
+
+    <div id="order-card" class="card order">
+      <div class="cust">
+        <canvas id="avatar" class="avatar"></canvas>
+        <div class="cust-txt">
+          <b id="cust-name">小雨</b>
+          <span class="cust-sub">客人</span>
+        </div>
+      </div>
+      <p id="order-text" class="order-text"></p>
+      <div class="ref-wrap">
+        <span class="ref-label">她想要的样子</span>
+        <canvas id="ref"></canvas>
+      </div>
+    </div>
+
+    <div class="free-banner hidden" id="free-banner">自由设计 · 想怎么涂就怎么涂</div>
+
+    <div class="hand-wrap">
+      <canvas id="hand"></canvas>
+    </div>
+
+    <div class="target-bar" id="target-bar">
+      <button class="tchip on" data-t="-1">整只手</button>
+      <button class="tchip" data-t="0">拇指</button>
+      <button class="tchip" data-t="1">食指</button>
+      <button class="tchip" data-t="2">中指</button>
+      <button class="tchip" data-t="3">无名指</button>
+      <button class="tchip" data-t="4">小指</button>
+    </div>
+
+    <p class="pick-hint">点手上的指甲，或用上面一排选择 —— 能整只涂，也能只涂一只。</p>
+
+    <div class="tools">
+      <div class="tool-row">
+        <span class="tool-label">颜色</span>
+        <div id="color-row" class="swatches"></div>
+      </div>
+      <div class="tool-row">
+        <span class="tool-label">样式</span>
+        <div id="finish-row" class="chips"></div>
+      </div>
+      <div class="tool-row">
+        <span class="tool-label">装饰</span>
+        <div id="decor-row" class="chips"></div>
+      </div>
+    </div>
+
+    <div class="play-foot">
+      <button id="deliver" class="primary">交货</button>
+      <button id="save" class="ghost wide hidden">保存这张</button>
+    </div>
+  </section>
+
+  <!-- 结算 -->
+  <section id="result" class="screen hidden">
+    <div class="res-head">
+      <div class="kicker" id="res-kicker">这一单</div>
+      <div class="stars" id="stars"></div>
+      <div class="res-money" id="res-money">¥0</div>
+    </div>
+    <div class="card res-card">
+      <div class="res-cols">
+        <div><canvas id="res-yours"></canvas><span class="res-cap">你涂的</span></div>
+        <div><canvas id="res-target"></canvas><span class="res-cap">她要的</span></div>
+      </div>
+      <p id="res-note" class="res-note"></p>
+    </div>
+    <button id="next" class="primary">下一位客人</button>
+    <button id="home-btn" class="ghost wide">回小店</button>
+  </section>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
