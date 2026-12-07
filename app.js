@@ -1491,6 +1491,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 function show(id) {
   ["home", "play", "result"].forEach((s) => $("#" + s).classList.toggle("hidden", s !== id));
   state.screen = id;
+  brushKill();
   const dock = $("#dock");
   if (dock) dock.classList.toggle("hidden", id !== "play");
   closeSheet();
@@ -1913,6 +1914,7 @@ function renderHand() {
   }
   handW = Math.max(160, handW);
   drawPaintedHand($("#hand"), handW);
+  brushLayerSize();
   const ctx = $("#hand").getContext("2d");
   if (ctx) {
     drawWetOverlay(ctx);
@@ -2214,6 +2216,7 @@ function beginStroke(ev) {
   paintSegment(op, sx, sy, sx + 0.01, sy, 0, 0);
   op.freshStart = false;
   wetUntil = performance.now() + 300;
+  brushShow();
   scheduleRender();
 }
 
@@ -2229,6 +2232,7 @@ function moveStroke(ev) {
   paintSegment(live.op, lx, ly, x, y, live.d, 0);
   live.d += seg;
   live.last = [x, y];
+  brushNote(x, y);
   wetUntil = performance.now() + 300;
   clearTimeout(wetTimer);
   wetTimer = setTimeout(() => { if (live) scheduleRender(); }, 320);
@@ -2237,6 +2241,7 @@ function moveStroke(ev) {
 
 function endStroke() {
   if (!live) return;
+  brushHide();
   // 记下整笔里程，重放时才能把收笔收窄算对
   const op = live.op;
   let total = 0;
@@ -2272,6 +2277,264 @@ handCanvas.addEventListener("pointercancel", endStroke);
 handCanvas.addEventListener("pointerleave", (ev) => {
   if (ev.buttons === 0) endStroke();
 });
+
+/* ================= 甲油刷覆盖层（只显示，不碰判定 / 存档） ================= */
+
+const BRUSH_HEAD_W = { 4: 7, 8: 9, 16: 11, 20: 13, 27: 15 }; // 390 宽口径，刷头根部宽
+const BRUSH_ANGLE = 38;   // 相对竖直：笔尖朝左下、笔杆朝右上
+const BRUSH_IN_MS = 120, BRUSH_OUT_MS = 180;
+
+const brushView = { on: false, startAt: 0, outAt: 0, x: 0, y: 0, angle: BRUSH_ANGLE, hist: [], raf: 0, op: 0 };
+let brushLayerKey = "";
+
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (mx === r) h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  return [((h % 360) + 360) % 360, s, l];
+}
+
+/* 刷头根部宽：跟着当前笔走（闪粉 11、软边 13、橡皮 11 且变灰） */
+function brushHeadWidth() {
+  if (brush.mode === "eraser") return 11;
+  if (brush.mode === "glitter") return 11;
+  if (brush.mode === "soft") return 13;
+  return BRUSH_HEAD_W[brush.size] || 11;
+}
+
+/* 覆盖层和 #hand 同尺寸同位置（.hand-wrap 被缩放时一起缩） */
+function brushLayerSize() {
+  const cv = $("#hand"), b = $("#brushcv");
+  if (!cv || !b) return;
+  const w = parseFloat(cv.style.width) || cv.clientWidth || 320;
+  const h = parseFloat(cv.style.height) || cv.clientHeight || 0;
+  if (!(w > 0) || !(h > 0)) return;
+  const key = w + "x" + h + "@" + cv.offsetLeft + "," + cv.offsetTop;
+  if (key === brushLayerKey) return;
+  brushLayerKey = key;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  b.style.width = w + "px";
+  b.style.height = h + "px";
+  b.style.left = cv.offsetLeft + "px";
+  b.style.top = cv.offsetTop + "px";
+  b.width = Math.round(w * dpr);
+  b.height = Math.round(h * dpr);
+}
+
+function brushNote(x, y) {
+  brushView.x = x;
+  brushView.y = y;
+  const now = performance.now();
+  brushView.hist.push([now, x, y]);
+  while (brushView.hist.length > 2 && now - brushView.hist[0][0] > 90) brushView.hist.shift();
+  if (brushView.hist.length > 24) brushView.hist.shift();
+}
+
+function brushShow() {
+  if (!live) return;
+  brushLayerSize();
+  brushView.on = true;
+  brushView.outAt = 0;
+  brushView.startAt = performance.now();
+  brushView.hist = [];
+  brushView.x = live.last[0];
+  brushView.y = live.last[1];
+  if (!brushView.raf) brushView.raf = requestAnimationFrame(brushTick);
+}
+
+function brushHide() {
+  if (!brushView.on) return;
+  brushView.on = false;
+  brushView.outAt = performance.now();
+  if (!brushView.raf) brushView.raf = requestAnimationFrame(brushTick);
+}
+
+function brushKill() {
+  brushView.on = false;
+  brushView.outAt = 0;
+  if (brushView.raf) { cancelAnimationFrame(brushView.raf); brushView.raf = 0; }
+  const b = $("#brushcv");
+  if (b && b.width) {
+    const c = b.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, b.width, b.height);
+  }
+}
+
+function brushTick(now) {
+  brushView.raf = 0;
+  const b = $("#brushcv");
+  if (!b) return;
+  const sh = $("#sheet");
+  const blocked = state.screen !== "play"
+    || (sh && !sh.classList.contains("hidden"))
+    || document.body.classList.contains("sheet-open")
+    || document.body.classList.contains("upgrading");
+  if (blocked) { brushKill(); return; }
+
+  let op = 0;
+  if (brushView.on) { const k = Math.min(1, (now - brushView.startAt) / BRUSH_IN_MS); op = 1 - Math.pow(1 - k, 3); }
+  else if (brushView.outAt) op = Math.max(0, 1 - (now - brushView.outAt) / BRUSH_OUT_MS);
+  if (!brushView.on && op <= 0) { brushKill(); return; }
+
+  /* 最近 60ms 的移动方向 → 基准角 ±12° 以内的小幅追随，像手腕在带 */
+  let target = BRUSH_ANGLE;
+  const h = brushView.hist;
+  if (h.length >= 2) {
+    const t0 = now - 60;
+    let i = 0;
+    while (i < h.length - 1 && h[i][0] < t0) i++;
+    const a = h[i], z = h[h.length - 1];
+    const dx = z[1] - a[1], dy = z[2] - a[2];
+    const len = Math.hypot(dx, dy);
+    if (len > 2) target = BRUSH_ANGLE + Math.max(-12, Math.min(12, (dx / len) * 12));
+  }
+  brushView.angle += (target - brushView.angle) * 0.18;
+  brushView.op = op;
+
+  drawBrushOverlay(b, op);
+  brushView.raf = requestAnimationFrame(brushTick);
+}
+
+/* 扁平风甲油刷：笔杆 + 金属箍 + 刷头，笔尖落在真正上色的那个点上 */
+function drawBrushOverlay(cv, op) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const cssW = cv.width / dpr;
+  if (!(cssW > 0)) return;
+
+  const s = cssW / IMG_W;   // 图像坐标 → CSS 像素
+  const u = cssW / 390;     // 390 宽口径的等比缩放
+
+  let base, tipc, bristle;
+  if (brush.mode === "eraser") {
+    base = tipc = bristle = "#ded7cf";
+  } else {
+    const c = COLOR_MAP[brush.color] || COLORS[0];
+    const [hh, ss, ll] = hexToHsl(c.hex);
+    base = "hsl(" + hh + "," + (ss * 55).toFixed(1) + "%," + (0.72 * 100).toFixed(1) + "%)";
+    tipc = "hsl(" + hh + "," + (ss * 85).toFixed(1) + "%," + (ll * 100).toFixed(1) + "%)";
+    bristle = "hsl(" + hh + "," + (ss * 55).toFixed(1) + "%," + (0.72 * 92).toFixed(1) + "%)";
+  }
+
+  const rootW = brushHeadWidth() * u;
+  const tipW = Math.max(5 * u, rootW * 0.64);
+  const headLen = 16 * u;                 // 刷头从箍里伸出
+  const ferLen = 9 * u, ferW = 11 * u;    // 金属箍
+  const hanLen = 46 * u, hanW = 9 * u;    // 笔杆
+  const yFer0 = -headLen, yFer1 = -headLen - ferLen;
+  const yTop = yFer1 - hanLen;
+
+  /* 贴右边缘（320 下的小指）时把笔翻到另一侧，笔杆不出画布 */
+  let ang = brushView.angle;
+  if (ang > 0) {
+    const reachX = (46 * u + 9 * u + 6 * u) * Math.sin((ang * Math.PI) / 180);
+    if (brushView.x * s + reachX > cssW - 1) ang = -ang;
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = op;
+  ctx.translate(brushView.x * s, brushView.y * s);
+  ctx.rotate((ang * Math.PI) / 180);
+
+  /* 刷头：圆头扇形，根部宽 rootW、尖前沿 tipW */
+  const headPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(-tipW / 2, -1.2 * u);
+    ctx.quadraticCurveTo(-rootW * 0.56, -headLen * 0.45, -rootW / 2, yFer0);
+    ctx.lineTo(rootW / 2, yFer0);
+    ctx.quadraticCurveTo(rootW * 0.56, -headLen * 0.45, tipW / 2, -1.2 * u);
+    ctx.quadraticCurveTo(0, 1.6 * u, -tipW / 2, -1.2 * u);
+    ctx.closePath();
+  };
+  headPath();
+  ctx.fillStyle = base;
+  ctx.fill();
+
+  /* 尖端 35% 蘸满甲油 */
+  ctx.save();
+  headPath();
+  ctx.clip();
+  ctx.fillStyle = tipc;
+  ctx.fillRect(-rootW, -headLen * 0.35 - 0.6 * u, rootW * 2, headLen * 0.35 + 3 * u);
+  /* 3 条毛纹（比底色暗 8%） */
+  ctx.strokeStyle = bristle;
+  ctx.lineWidth = 0.8 * u;
+  [-0.26, 0, 0.26].forEach((k) => {
+    ctx.beginPath();
+    ctx.moveTo(rootW * k, yFer0 + 1 * u);
+    ctx.quadraticCurveTo(rootW * k * 1.15, -headLen * 0.4, rootW * k * 0.6, -1.8 * u);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  /* 金属箍：微微梯形，香槟金 */
+  ctx.beginPath();
+  ctx.moveTo(-ferW / 2, yFer0);
+  ctx.lineTo(ferW / 2, yFer0);
+  ctx.lineTo(ferW / 2 - 0.5 * u, yFer1);
+  ctx.lineTo(-ferW / 2 + 0.5 * u, yFer1);
+  ctx.closePath();
+  ctx.fillStyle = "#c9a26a";
+  ctx.fill();
+  ctx.strokeStyle = "#e3c48f";
+  ctx.lineWidth = 1.1 * u;
+  ctx.beginPath();
+  ctx.moveTo(-ferW / 2 + 0.5 * u, yFer1 + 1.1 * u);
+  ctx.lineTo(ferW / 2 - 0.5 * u, yFer1 + 1.1 * u);
+  ctx.stroke();
+  ctx.strokeStyle = "#a8814c";
+  ctx.lineWidth = 1.1 * u;
+  ctx.beginPath();
+  ctx.moveTo(-ferW / 2, yFer0 + 1 * u);
+  ctx.lineTo(ferW / 2, yFer0 + 1 * u);
+  ctx.stroke();
+
+  /* 笔杆：暖米色，末端收圆角 */
+  const r = hanW / 2;
+  ctx.beginPath();
+  ctx.moveTo(-hanW / 2, yFer1);
+  ctx.lineTo(-hanW / 2, yTop + r);
+  ctx.arc(0, yTop + r, r, Math.PI, 0, false);
+  ctx.lineTo(hanW / 2, yFer1);
+  ctx.closePath();
+  ctx.fillStyle = "#f0dfc8";
+  ctx.fill();
+  /* 右侧 2px 高光 */
+  ctx.fillStyle = "#fbf3e7";
+  ctx.beginPath();
+  ctx.moveTo(hanW * 0.18, yFer1 - 4 * u);
+  ctx.lineTo(hanW * 0.18 + 2 * u, yFer1 - 4 * u);
+  ctx.lineTo(hanW * 0.18 + 2 * u, yTop + 6 * u);
+  ctx.lineTo(hanW * 0.18, yTop + 6 * u);
+  ctx.closePath();
+  ctx.fill();
+  /* 向内 30% 一条 1.5px 深色线做层次 */
+  ctx.fillStyle = "#d9c3a6";
+  ctx.fillRect(-hanW * 0.34, yTop + 7 * u, 1.5 * u, hanLen - 12 * u);
+
+  /* 闪粉笔：笔尖撒 3 颗亮片点 */
+  if (brush.mode === "glitter") {
+    [[-2.2, -2.4], [1.7, -4.4], [0.4, -6.4]].forEach(([px, py], i) => {
+      ctx.beginPath();
+      ctx.arc(px * u, py * u, 1.2 * u, 0, Math.PI * 2);
+      ctx.fillStyle = ["#ffffff", "#ffe9b0", "#e6edf6"][i];
+      ctx.fill();
+    });
+  }
+
+  ctx.globalAlpha = 1;
+}
+
 $("#undo").onclick = () => {
   if (!ops.length) return;
   ops.pop();
@@ -4034,6 +4297,39 @@ window.__nail = {
   tierOf, SHOP_THRESHOLDS, TIER_MONEY,
   getUpgradeCount: () => upCount,
   getUpAnim: () => (upAnim ? { start: upAnim.start, t: performance.now() - upAnim.start } : null),
+  /* 甲油刷覆盖层（只读）：位置、角度、淡入淡出状态 */
+  getBrush: () => {
+    const cv = $("#hand"), b = $("#brushcv");
+    let tip = null;
+    if (cv && cv.getBoundingClientRect) {
+      const r = cv.getBoundingClientRect();
+      const k = r.width / IMG_W;
+      tip = { x: r.left + brushView.x * k, y: r.top + brushView.y * k };
+    }
+    return {
+      on: brushView.on,
+      fading: !brushView.on && brushView.outAt > 0,
+      x: brushView.x, y: brushView.y, tip,
+      angle: brushView.angle,
+      opacity: brushView.op,
+      layer: b ? { w: b.style.width, h: b.style.height, left: b.style.left, top: b.style.top, px: b.width, py: b.height } : null,
+      headW: brushHeadWidth(),
+    };
+  },
+  brushKill,
+  brushHeadWidth,
+  /* 只显示、不上色：给自检页验证「覆盖层不碰判定/合成层」 */
+  brushPreview: (x, y) => {
+    brushLayerSize();
+    brushView.on = true;
+    brushView.outAt = 0;
+    brushView.startAt = performance.now();
+    brushView.hist = [];
+    brushView.x = x;
+    brushView.y = y;
+    if (!brushView.raf) brushView.raf = requestAnimationFrame(brushTick);
+  },
+  brushPreviewOff: brushHide,
   setUpgradeInstant: (v) => { upInstant = !!v; },
   playUpgrade,
   upLayer, upSign, upSignText, upDoorRect,

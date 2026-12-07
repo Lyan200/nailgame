@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>brush-shot</title>
+<style>
+  html,body{margin:0;background:#bbb}
+  iframe{display:block;border:0;background:#fff}
+</style>
+</head>
+<body>
+<iframe id="f"></iframe>
+<script>
+  // 截图用：?w=390&h=844&b=mid&n=2&d=10&free=1&hold=1&color=nude4
+  const q = new URLSearchParams(location.search);
+  const w = +(q.get("w") || 390), h = +(q.get("h") || 844);
+  const bId = q.get("b") || "mid";
+  const nIdx = +(q.get("n") || 2);
+  const dist = +(q.get("d") || 10);
+  const hold = q.get("hold") !== "0";
+  const f = document.getElementById("f");
+  f.width = w; f.height = h;
+  const s = q.get("s");
+  if (s === "clear") localStorage.removeItem("nail_save_v1");
+  else if (s) localStorage.setItem("nail_save_v1", s);
+  f.src = "../index.html";
+  window.__status = "loading";
+  f.onload = () => {
+    const w2 = f.contentWindow, doc = f.contentDocument;
+    let tries = 0;
+    const tick = () => {
+      const N = w2.__nail;
+      if (!N || !N.NAILS || N.NAILS.length !== 5) {
+        if (++tries > 400) { window.__status = "no __nail"; return; }
+        return setTimeout(tick, 50);
+      }
+      try {
+        if (q.get("free") === "1") N.startFree(); else N.startOrder();
+        if (q.get("color")) N.brush.color = q.get("color");
+        N.setBrush(bId);
+        setTimeout(() => {
+          N.renderHand();
+          const cv = doc.querySelector("#hand");
+          const r = cv.getBoundingClientRect();
+          const k = r.width / N.IMG_W;
+          const n = N.NAILS[nIdx];
+          const x = r.left + n.cx * k, y = r.top + n.cy * k;
+          const pt = (type, cx, cy) => cv.dispatchEvent(new w2.PointerEvent(type, {
+            bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch",
+            isPrimary: true, clientX: cx, clientY: cy,
+            buttons: type === "pointerup" ? 0 : 1,
+          }));
+          pt("pointerdown", x, y);
+          let i = 0;
+          const mv = () => {
+            i++;
+            pt("pointermove", x + (i % 2 ? 2 : -2), y + i * dist);
+            if (i < 8) setTimeout(mv, 16);
+            else if (!hold) setTimeout(() => pt("pointerup", x, y + i * dist), 260);
+          };
+          mv();
+          window.__status = "ok";
+        }, 80);
+      } catch (e) { window.__status = "err " + e.message; }
+    };
+    tick();
+  };
+</script>
+</body>
+</html>

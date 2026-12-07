@@ -82,6 +82,8 @@ h1{
 /* 面板盖住甲面时由 JS 量出位移/缩放（fitHandToSheet），这里只管过渡 */
 body.sheet-open .hand-wrap{will-change:transform}
 .hand-wrap canvas{touch-action:none;cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='30' viewBox='0 0 24 30'><rect x='10.2' y='0' width='3.6' height='11' rx='1.2' fill='%231c1815'/><rect x='9.6' y='10.4' width='4.8' height='3.2' rx='1' fill='%23c9a05e'/><path d='M6.5 13.6h11l-1.6 5.4a4 4 0 0 1-7.8 0z' fill='%23b0566a'/><circle cx='12' cy='22.6' r='2.6' fill='%23f7e9ea'/></svg>") 12 26, crosshair;user-select:none;-webkit-user-select:none}
+/* 甲油刷覆盖层：只显示，不接事件、不进判定/存档 */
+.brushcv{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
 
 /* ---------- 选中部位 ---------- */
 .target-bar{display:flex;gap:6px;overflow-x:auto;padding:2px 1px 8px;scrollbar-width:none}

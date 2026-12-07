@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>brush-check</title>
+<style>
+  html,body{margin:0;padding:14px;font:13px/1.55 -apple-system,"PingFang SC",sans-serif;background:#faf7f3;color:#241f1a}
+  h3{margin:0 0 8px;font-size:15px}
+  iframe{position:absolute;left:-9999px;top:0;border:0;background:#fff}
+  .r{font-variant-numeric:tabular-nums}
+  .pass{color:#1a7f37}.fail{color:#c0392b;font-weight:700}
+  b.all{color:#1a7f37}b.bad{color:#c0392b}
+  span.i{color:#6b5f55}
+</style>
+</head>
+<body>
+<h3>甲油刷覆盖层自检（只显示层）</h3>
+<div id="out">RUNNING</div>
+<script>
+const rows = [];
+let done = false;
+function log(ok, name, info) { rows.push({ ok, name, info }); render(); }
+function render() {
+  document.getElementById("out").innerHTML = rows.map((r) =>
+    `<div class="r ${r.ok ? "pass" : "fail"}">${r.ok ? "PASS" : "FAIL"}  ${r.name}  <span class="i">${r.info === undefined ? "" : JSON.stringify(r.info)}</span></div>`).join("")
+    + (done ? `<p><b class="${rows.every((r) => r.ok) ? "all" : "bad"}">${rows.every((r) => r.ok) ? "ALL PASS" : "HAS FAIL"} · ${new Date().toLocaleTimeString()}</b></p>` : "");
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function mk(w, h) {
+  const f = document.createElement("iframe");
+  f.width = w; f.height = h;
+  f.src = "../index.html";
+  document.body.appendChild(f);
+  await new Promise((r) => { f.onload = r; });
+  const w2 = f.contentWindow, doc = f.contentDocument;
+  for (let i = 0; i < 500; i++) {
+    const N = w2.__nail;
+    if (N && N.NAILS && N.NAILS.length === 5) break;
+    await wait(25);
+  }
+  await wait(180);
+  return { f, w2, doc };
+}
+
+function pt(w2, cv, type, x, y) {
+  cv.dispatchEvent(new w2.PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch",
+    isPrimary: true, clientX: x, clientY: y, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
+  }));
+}
+function nailPt(w2, doc, i) {
+  const N = w2.__nail, cv = doc.querySelector("#hand"), r = cv.getBoundingClientRect();
+  const k = r.width / N.IMG_W, n = N.NAILS[i];
+  return { x: r.left + n.cx * k, y: r.top + n.cy * k, r, k, n };
+}
+function hashOf(cv) {
+  const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i += 97) { h ^= d[i]; h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16);
+}
+function layerEmpty(doc) {
+  const b = doc.querySelector("#brushcv");
+  if (!b || !b.width) return true;
+  const d = b.getContext("2d").getImageData(0, 0, b.width, b.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 6) return false;
+  return true;
+}
+function brushSample(w2, doc) {
+  const N = w2.__nail, b = doc.querySelector("#brushcv"), cv = doc.querySelector("#hand");
+  const cssW = parseFloat(b.style.width) || cv.getBoundingClientRect().width;
+  const s = b.width / cssW, u = cssW / 390;
+  const r = cv.getBoundingClientRect(), br = N.getBrush();
+  const k = r.width / N.IMG_W;
+  const img = b.getContext("2d").getImageData(0, 0, b.width, b.height);
+  const a = (br.angle * Math.PI) / 180;
+  const tipX = br.x * k, tipY = br.y * k;
+  const at = (lx, ly) => {
+    const cx = tipX + lx * Math.cos(a) - ly * Math.sin(a);
+    const cy = tipY + lx * Math.sin(a) + ly * Math.cos(a);
+    const px = Math.round(cx * s), py = Math.round(cy * s);
+    if (px < 0 || py < 0 || px >= b.width || py >= b.height) return [0, 0, 0, 0];
+    const i = (py * b.width + px) * 4;
+    return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]];
+  };
+  const run = (ly, thr) => {
+    let first = null, last = null;
+    for (let lx = -20; lx <= 20; lx += 0.2) {
+      if (at(lx * u, ly * u)[3] > (thr || 100)) { if (first === null) first = lx; last = lx; }
+    }
+    return first === null ? 0 : (last - first + 0.2) * u;
+  };
+  const bbox = () => {
+    let minX = 1e9, maxX = -1, minY = 1e9, maxY = -1, n = 0;
+    for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) {
+      if (img.data[(y * b.width + x) * 4 + 3] > 16) { n++; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    return { minX, maxX, minY, maxY, n, w: b.width, h: b.height, s };
+  };
+  const brightInHead = () => {
+    let n = 0;
+    for (let y = -10; y <= 0; y += 0.15) for (let x = -7; x <= 7; x += 0.15) {
+      const d = at(x * u, y * u);
+      if (d[3] > 200 && d[0] > 225 && d[1] > 225 && d[2] > 225) n++;
+    }
+    return n;
+  };
+  return { at, run, bbox, brightInHead, u, s, tipX, tipY, angle: br.angle, br, cssW };
+}
+
+/* 用真实指针事件把某只甲整片涂满（验证刷子没打断上色） */
+function paintFullNail(w2, doc, i, color) {
+  const N = w2.__nail;
+  N.brush.color = color;
+  N.setBrush("thick");
+  const { x, y, r, k, n } = nailPt(w2, doc, i);
+  const nw = n.w * k, nh = n.h * k;
+  const cv = doc.querySelector("#hand");
+  for (let c = -1; c <= 1; c++) {
+    pt(w2, cv, "pointerdown", x + c * nw * 0.34, y - nh * 0.34);
+    for (let t = 1; t <= 6; t++) pt(w2, cv, "pointermove", x + c * nw * 0.34, y - nh * 0.34 + (t / 6) * nh * 0.68);
+    pt(w2, cv, "pointerup", x + c * nw * 0.34, y + nh * 0.34);
+  }
+  for (let c = -1; c <= 1; c++) {
+    pt(w2, cv, "pointerdown", x + c * nw * 0.34, y - nh * 0.3);
+    for (let t = 1; t <= 6; t++) pt(w2, cv, "pointermove", x + c * nw * 0.34, y - nh * 0.3 + (t / 6) * nh * 0.6);
+    pt(w2, cv, "pointerup", x + c * nw * 0.34, y + nh * 0.3);
+  }
+}
+
+/* 近似「画画的人」：直接铺色，只用于判分不变性对照 */
+function paintDesign(w2) {
+  const N = w2.__nail;
+  N.clearArt();
+  const c = N.actx;
+  N.state.order.design.forEach((d, i) => {
+    const n = N.NAILS[i], top = -n.h / 2;
+    c.save();
+    c.translate(n.cx, n.cy); c.rotate(n.rot);
+    c.fillStyle = N.COLOR_MAP[d.color].hex;
+    c.fillRect(-n.w / 2, top, n.w, n.h);
+    if (d.finish === "french") {
+      c.beginPath(); c.ellipse(0, top + n.h * 0.18, n.w * 0.86, n.h * 0.19, 0, 0, Math.PI * 2);
+      c.fillStyle = "#fdf7ef"; c.fill();
+    }
+    c.restore();
+  });
+}
+
+async function run() {
+  try { localStorage.removeItem("nail_save_v1"); localStorage.removeItem("nail_guide"); localStorage.removeItem("nail_hint_on"); } catch (e) {}
+
+  /* ---------- 390 ---------- */
+  const A = await mk(390, 844);
+  const { w2, doc } = A;
+  const N = w2.__nail;
+  N.startOrder();
+  N.setBrush("mid");
+  N.brush.color = "coral3";
+  N.renderHand();
+  await wait(120);
+
+  const cv = doc.querySelector("#hand"), b = doc.querySelector("#brushcv");
+  const r = cv.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  const st = w2.getComputedStyle(b);
+
+  log(Math.abs(r.left - rb.left) < 0.6 && Math.abs(r.top - rb.top) < 0.6 && Math.abs(r.width - rb.width) < 0.6 && Math.abs(r.height - rb.height) < 0.6,
+    "A1 覆盖层与 #hand 同位置同尺寸", { hand: [r.left, r.top, r.width, r.height], brush: [rb.left, rb.top, rb.width, rb.height] });
+  log(st.pointerEvents === "none" && +st.zIndex < +(w2.getComputedStyle(doc.querySelector("#dock")).zIndex || 0),
+    "A1b 不接事件、层级在 dock 之下", { pe: st.pointerEvents, z: st.zIndex, dock: w2.getComputedStyle(doc.querySelector("#dock")).zIndex });
+
+  const p = nailPt(w2, doc, 2);
+  const t0 = performance.now();
+  pt(w2, cv, "pointerdown", p.x, p.y);
+  await wait(80);
+  const at80 = N.getBrush();
+  log(at80.on && at80.opacity >= 0.6, "A2 落笔 80ms 内已淡入（easeOut）", { op: +at80.opacity.toFixed(2), ms: Math.round(performance.now() - t0) });
+  await wait(160);
+  pt(w2, cv, "pointermove", p.x + 3, p.y + 10);
+  const live = N.getLive();
+  const br = N.getBrush();
+  const tipOk = live && Math.abs(br.tip.x - (p.r.left + live.last[0] * p.k)) < 0.6 && Math.abs(br.tip.y - (p.r.top + live.last[1] * p.k)) < 0.6;
+  log(!!tipOk, "A3 笔尖＝当前上色点（同一坐标）", { tip: br.tip, last: live && live.last });
+  log(br.angle >= 26 && br.angle <= 50, "A4 基准角 −38°（±12° 追随内）", +br.angle.toFixed(1));
+
+  const samp = brushSample(w2, doc);
+  const widths = {};
+  for (const id of ["line", "thin", "mid", "thick", "soft", "glitter", "eraser"]) {
+    N.setBrush(id);
+    await wait(60);
+    const sm = brushSample(w2, doc);
+    widths[id] = { headW: sm.br.headW, measured: +sm.run(-13).toFixed(1), at: +(sm.run(-13) / (sm.br.headW * sm.u)).toFixed(2) };
+  }
+  const exW = { line: 7, thin: 9, mid: 11, thick: 15, soft: 13, glitter: 11, eraser: 11 };
+  let widOk = true;
+  for (const id in widths) {
+    if (widths[id].headW !== exW[id]) widOk = false;
+    const r = widths[id].at;
+    if (!(r >= 0.85 && r <= 1.2)) widOk = false;
+  }
+  log(widOk, "A5 七种笔刷头根部宽跟随笔型", widths);
+
+  /* 橡皮 / 闪粉 / 甲油色 */
+  N.setBrush("eraser"); await wait(80);
+  let sm = brushSample(w2, doc);
+  const eg = sm.at(0, -10 * sm.u);
+  log(Math.abs(eg[0] - 222) < 12 && Math.abs(eg[1] - 215) < 12 && Math.abs(eg[2] - 207) < 12, "A6 橡皮刷头是浅灰 #ded7cf", eg);
+
+  N.setBrush("glitter"); N.brush.color = "coral3"; await wait(80);
+  sm = brushSample(w2, doc);
+  const sp = sm.brightInHead();
+  log(sp >= 6, "A7 闪粉笔尖有亮片点（全通道 >225）", sp);
+
+  N.setBrush("mid"); N.brush.color = "coral3"; await wait(80);
+  sm = brushSample(w2, doc);
+  const c3 = sm.at(0, -2.6 * sm.u);
+  N.brush.color = "ink"; await wait(80);
+  sm = brushSample(w2, doc);
+  const ik = sm.at(0, -2.6 * sm.u);
+  log(c3[0] > 190 && c3[1] > 110 && c3[1] < 185 && ik[0] < 110 && ik[1] < 110,
+    "A8 刷头取当前甲油色（coral3 / 墨黑）", { coral3: c3, ink: ik });
+
+  /* 判分不变：刷子可见时 score 与 COMPOSE 都不变 */
+  N.brush.color = "coral3";
+  N.setBrush("line");
+  N.state.order.design = N.NAILS.map(() => ({ color: "coral3", finish: "solid", decor: "none" }));
+  paintDesign(w2);
+  await wait(80);
+  const s0 = N.score(), h0 = hashOf(N.COMPOSE);
+  const n2 = N.NAILS[2];
+  N.brushPreview(n2.cx, n2.cy);   // 只显示，不上色
+  await wait(260);
+  const brOn = N.getBrush().on;
+  const s1 = N.score(), h1 = hashOf(N.COMPOSE);
+  log(brOn && s0 === 15 && s1 === 15 && h0 === h1, "A9 刷子显示时判分与合成层不变", { s0, s1, compose: [h0, h1], brushShown: brOn });
+  N.brushPreviewOff();
+  await wait(240);
+
+  /* 淡出 */
+  pt(w2, cv, "pointerdown", p.x, p.y);
+  await wait(200);
+  pt(w2, cv, "pointerup", p.x, p.y);
+  await wait(90);
+  const f90 = N.getBrush();
+  await wait(220);
+  const f300 = N.getBrush();
+  log(f90.opacity > 0.1 && f90.opacity < 0.95 && !f90.on, "A10 抬笔后 90ms 正在淡出", +f90.opacity.toFixed(2));
+  log(!f300.on && !f300.fading && layerEmpty(doc) && !f300.layer.w.includes("NaN"), "A10b 180ms 后层清空、rAF 停", { on: f300.on, empty: layerEmpty(doc) });
+
+  /* sheet 打开时隐藏 */
+  pt(w2, cv, "pointerdown", p.x, p.y);
+  await wait(200);
+  doc.querySelector("#dock-color").click();
+  await wait(120);
+  log(layerEmpty(doc) && !N.getBrush().on, "A11 面板打开时刷子隐藏");
+  doc.querySelector("#sheet-done").click();
+  pt(w2, cv, "pointerup", p.x, p.y);
+  await wait(240);
+
+  /* 真实指针涂满一只甲 */
+  N.clearArt();
+  paintFullNail(w2, doc, 2, "coral3");
+  await wait(240);
+  const dg = N.diagnose()[2];
+  log(!!dg.colorOk, "A12 真实指针涂抹仍能判对色", { ok: dg.colorOk, dom: dg.dom, pts: dg.pts, cov: +(dg.covered / dg.total).toFixed(2), base: +(dg.base / dg.total).toFixed(2), w: N.NAILS[2].w, h: N.NAILS[2].h });
+
+  /* 结算页刷子消失 */
+  N.deliver();
+  await wait(240);
+  log(!N.getBrush().on && layerEmpty(doc), "A13 结算页没有刷子");
+
+  w2.focus();
+  A.f.remove();
+
+  /* ---------- 320 不出屏 ---------- */
+  const C = await mk(320, 568);
+  const n320 = C.w2.__nail;
+  n320.startFree();
+  n320.brush.color = "coral3";
+  n320.setBrush("thick");
+  n320.renderHand();
+  await wait(150);
+  const cdoc = C.doc, ccv = cdoc.querySelector("#hand");
+  const pr = ccv.getBoundingClientRect();
+  const pn = n320.NAILS[4];
+  const kk = pr.width / n320.IMG_W;
+  const px = pr.left + pn.cx * kk, py = pr.top + pn.cy * kk;
+  pt(C.w2, ccv, "pointerdown", px, py);
+  await wait(220);
+  pt(C.w2, ccv, "pointermove", px + 2, py + 10);
+  await wait(80);
+  const smp = brushSample(C.w2, cdoc);
+  const bb = smp.bbox();
+  const css = (v) => +(v / bb.s).toFixed(1);
+  log(bb.minX > 0 && bb.maxX < bb.w - 1 && bb.minY > 0,
+    "A14 320 下整个笔杆在画布内", { cssBox: { l: css(bb.minX), t: css(bb.minY), r: css(bb.maxX), b: css(bb.maxY) }, canvas: [smp.cssW, +(bb.h / bb.s).toFixed(1)] });
+  const scr320 = { l: pr.left + css(bb.minX), r: pr.left + css(bb.maxX) };
+  log(scr320.l >= 0 && scr320.r <= C.w2.innerWidth, "A14b 320 下笔杆不出屏", { screen: scr320, vw: C.w2.innerWidth });
+  C.f.remove();
+
+  done = true; render();
+}
+run().catch((e) => {
+  log(false, "异常中止", String((e && e.stack) || e));
+  done = true; render();
+});
+</script>
+</body>
+</html>
