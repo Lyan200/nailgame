@@ -94,7 +94,7 @@ h1{
 .tool-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #f2ebe3}
 .tool-row:first-child{border-top:0}
 .tool-label{flex:none;width:32px;font-size:11.5px;color:#a89b8f;padding-top:9px;letter-spacing:.1em}
-.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.swatches{display:grid;grid-template-columns:repeat(5,30px);gap:8px}
 .sw{
   width:30px;height:30px;border-radius:50%;border:2px solid #fff;cursor:pointer;padding:0;
   box-shadow:0 0 0 1px var(--line);position:relative;

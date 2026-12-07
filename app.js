@@ -87,12 +87,19 @@ function mulberry32(a) {
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
+  const rr = Array.isArray(r) ? r[0] : r;
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
+}
+
+/* 指甲形状：指尖略方，甲根圆润 */
+function nailRadius(w, h) {
+  const s = Math.min(w, h);
+  return [s * 0.36, s * 0.36, s * 0.5, s * 0.5];
 }
 
 function drawHand(canvas, design, opts = {}) {
@@ -175,7 +182,7 @@ function drawFinger(ctx, f, nail, active) {
   // 甲床
   const nw = f.w - 18, nh = nw * 1.46, ny = -(f.len - 42);
   ctx.save();
-  roundRect(ctx, -nw / 2, ny - nh / 2, nw, nh, Math.min(nw, nh) * 0.46);
+  roundRect(ctx, -nw / 2, ny - nh / 2, nw, nh, nailRadius(nw, nh));
   ctx.fillStyle = "#efccbe";
   ctx.fill();
   ctx.clip();
@@ -192,7 +199,8 @@ function drawFinger(ctx, f, nail, active) {
 
   if (active) {
     ctx.save();
-    roundRect(ctx, -nw / 2 - 5, ny - nh / 2 - 5, nw + 10, nh + 10, Math.min(nw, nh) * 0.5);
+    const r2 = nailRadius(nw, nh).map((v) => v + 4);
+    roundRect(ctx, -nw / 2 - 5, ny - nh / 2 - 5, nw + 10, nh + 10, r2);
     ctx.strokeStyle = "rgba(176,86,106,.85)";
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
@@ -206,7 +214,7 @@ function drawFinger(ctx, f, nail, active) {
 function paintNail(ctx, cx, cy, w, h, cfg, seed) {
   const bare = cfg.color === "bare";
   const col = bare ? "#e9c3b3" : (COLOR_MAP[cfg.color] || COLORS[0]).hex;
-  const r = Math.min(w, h) * 0.46;
+  const r = nailRadius(w, h);
   const top = cy - h / 2, bot = cy + h / 2;
 
   ctx.save();
@@ -231,9 +239,9 @@ function paintNail(ctx, cx, cy, w, h, cfg, seed) {
     ctx.fill();
   } else if (cfg.finish === "ombre") {
     const og = ctx.createLinearGradient(0, bot, 0, top);
-    og.addColorStop(0, "rgba(255,255,255,0)");
-    og.addColorStop(0.5, "rgba(255,255,255,.12)");
-    og.addColorStop(1, "rgba(255,255,255,.66)");
+    og.addColorStop(0, "rgba(255,255,255,.74)");
+    og.addColorStop(0.55, "rgba(255,255,255,.16)");
+    og.addColorStop(1, "rgba(64,26,16,.12)");
     ctx.fillStyle = og;
     ctx.fillRect(cx - w / 2, top, w, h);
   } else if (cfg.finish === "glitter") {
@@ -253,7 +261,7 @@ function paintNail(ctx, cx, cy, w, h, cfg, seed) {
   if (bare) {
     // 素甲不贴装饰
   } else if (cfg.decor === "crystal") {
-    const dx = cx, dy = cy - h * 0.14, s = w * 0.24;
+    const dx = cx, dy = cy + h * 0.04, s = w * 0.24;
     ctx.beginPath();
     ctx.moveTo(dx, dy - s);
     ctx.lineTo(dx + s * 0.74, dy);
@@ -289,7 +297,7 @@ function paintNail(ctx, cx, cy, w, h, cfg, seed) {
       ctx.stroke();
     });
   } else if (cfg.decor === "flower") {
-    const fx = cx, fy = cy - h * 0.12, pr = w * 0.078, orb = w * 0.118;
+    const fx = cx, fy = cy + h * 0.02, pr = w * 0.078, orb = w * 0.118;
     for (let k = 0; k < 5; k++) {
       const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
       ctx.beginPath();
@@ -631,8 +639,8 @@ function deliver() {
   $("#res-money").textContent = `收入 ¥${money}`;
   $("#res-note").textContent = note;
 
-  drawHand($("#res-yours"), state.design, { width: 108 });
-  drawHand($("#res-target"), state.order.design, { width: 108 });
+  drawHand($("#res-yours"), state.design, { width: 140 });
+  drawHand($("#res-target"), state.order.design, { width: 140 });
 
   $("#next").textContent = "下一位客人";
   state.level += 1;
