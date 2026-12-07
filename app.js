@@ -732,6 +732,13 @@ function show(id) {
 
 /* ================= 渲染 ================= */
 
+/* 封面那只手的宽度：跟着容器走，排版完成后重画一次 */
+function homeWidth() {
+  const el = document.querySelector(".home-hand");
+  const w = el ? el.clientWidth : 0;
+  return Math.round(Math.max(240, Math.min(320, w || 300)));
+}
+
 let handW = 340;
 
 function renderHand() {
@@ -749,7 +756,7 @@ function redrawAll() {
     drawHand($("#res-yours"), state.design, { width: 140 });
     drawHand($("#res-target"), state.order.design, { width: 140 });
   } else if (state.screen === "home") {
-    drawHand($("#home-hand"), blank(), { width: Math.min(300, window.innerWidth - 60) });
+    drawHand($("#home-hand"), blank(), { width: homeWidth() });
   }
 }
 
@@ -1020,12 +1027,17 @@ $$(".tchip").forEach((el) => {
   el.onclick = () => { state.target = Number(el.dataset.t); syncTools(); renderHand(); };
 });
 
+window.addEventListener("load", () => {
+  if (state.screen === "home") drawHand($("#home-hand"), blank(), { width: homeWidth() });
+  else if (state.screen === "play" && state.design) renderHand();
+});
+
 window.addEventListener("resize", () => {
   if (state.screen === "play" && state.design) {
     renderHand();
     if (state.order) renderRef();
   } else if (state.screen === "home") {
-    drawHand($("#home-hand"), blank(), { width: Math.min(300, window.innerWidth - 60) });
+    drawHand($("#home-hand"), blank(), { width: homeWidth() });
   }
 });
 
@@ -1039,6 +1051,6 @@ function refreshHome() {
     : "今天还没开门";
 }
 
-drawHand($("#home-hand"), blank(), { width: Math.min(300, window.innerWidth - 60) });
+drawHand($("#home-hand"), blank(), { width: homeWidth() });
 refreshHome();
 buildTools();
