@@ -3456,7 +3456,12 @@ function savePhoto() {
 
 /* ================= 绑定 ================= */
 
-$("#start").onclick = startOrder;
+/* 还有没看完的升级动画：先补播，再做接下来的事（§5 第 6 条） */
+function withPendingUpgrade(fn) {
+  if (save.pendingUpgrade && save.pendingUpgrade > save.upgradeSeen) playUpgrade(save.pendingUpgrade, fn);
+  else fn();
+}
+$("#start").onclick = () => withPendingUpgrade(() => startOrder());
 $("#free").onclick = startFree;
 $("#deliver").onclick = deliver;
 $("#save").onclick = savePhoto;
@@ -3465,15 +3470,9 @@ $("#topcoat").onclick = () => {
   $("#topcoat").textContent = "封层：" + (topcoat ? "开" : "关");
   scheduleRender();
 };
-$("#next").onclick = () => {
-  if (save.pendingUpgrade && save.pendingUpgrade > save.upgradeSeen) {
-    playUpgrade(save.pendingUpgrade, () => { startOrder(); });
-  } else {
-    startOrder();
-  }
-};
-$("#home-btn").onclick = () => { refreshHome(); show("home"); };
-$("#quit").onclick = () => { refreshHome(); show("home"); };
+$("#next").onclick = () => withPendingUpgrade(() => startOrder());
+$("#home-btn").onclick = () => withPendingUpgrade(() => { refreshHome(); show("home"); });
+$("#quit").onclick = () => withPendingUpgrade(() => { refreshHome(); show("home"); });
 
 /* 切后台再写一次盘（防御性，正常流程已经写过） */
 document.addEventListener("visibilitychange", () => {

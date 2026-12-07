@@ -196,6 +196,21 @@ const T4 = ["顾小姐","Yuki","安安"];
     ok("补播后 pending 清零 / seen=2", N6.getSave().pendingUpgrade === 0 && N6.getSave().upgradeSeen === 2, { p: N6.getSave().pendingUpgrade, s: N6.getSave().upgradeSeen });
     f6.remove();
 
+    /* ===== 回小店 / 开始接单 都先补播 ===== */
+    const f7 = await mkIframe(390, 844);
+    const w7 = f7.contentWindow, N7 = w7.__nail;
+    N7.setUpgradeInstant(true);
+    Object.assign(N7.getSave(), { orders: 50, upgradeSeen: 1, pendingUpgrade: 2 });
+    N7.state.level = 50;
+    w7.document.querySelector("#home-btn").click();
+    ok("回小店先补播升级，播完停在首页", N7.getUpgradeCount() === 1 && N7.getSave().pendingUpgrade === 0 && N7.state.screen === "home" && w7.document.querySelector("#home-title").textContent === "指尖小铺", { n: N7.getUpgradeCount(), p: N7.getSave().pendingUpgrade, s: N7.state.screen });
+    N7.setUpgradeInstant(true);
+    Object.assign(N7.getSave(), { orders: 150, upgradeSeen: 2, pendingUpgrade: 3 });
+    N7.state.level = 150;
+    w7.document.querySelector("#start").click();
+    ok("开始接单先补播升级，再进第 151 单", N7.getUpgradeCount() === 2 && N7.getSave().pendingUpgrade === 0 && N7.state.screen === "play" && w7.document.querySelector("#progress").textContent === "第 151 单", { n: N7.getUpgradeCount(), s: N7.state.screen, prog: w7.document.querySelector("#progress").textContent });
+    f7.remove();
+
     /* ===== 回归：精确色 / 错色 / 双击 / 提示 ===== */
     w.localStorage.removeItem("nail_save_v1");
     const f3 = await mkIframe(390, 844);
