@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>指尖小铺 · 验收截图</title>
+<style>
+  html,body{margin:0;padding:0;background:#fbf7f3}
+  iframe{display:block;width:390px;height:844px;border:0;overflow:hidden}
+</style>
+</head>
+<body>
+<iframe id="game"></iframe>
+<script>
+const mode = new URLSearchParams(location.search).get("mode") || "live";
+const f = document.getElementById("game");
+const loaded = new Promise((r) => { f.onload = r; });
+f.src = "../index.html#play";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  await loaded;
+  const w = f.contentWindow;
+  for (let i = 0; i < 160 && !(w.__nail && w.document.querySelector("#hand")); i++) await sleep(50);
+  const N = w.__nail;
+  await sleep(500);
+
+  try { w.localStorage.clear(); } catch (e) {}
+  N.state.level = 0;
+  N.startOrder();
+  // 截图用：换一单颜色更明显的（裸色在照片里和肤色分不清）
+  for (let t = 0; t < 12; t++) {
+    const c = N.state.order.design[2].color;
+    if (/^(rose|red|coral|berry)/.test(c) && !/[12]$/.test(c)) break;
+    N.startOrder();
+  }
+  await sleep(300);
+
+  const cv = w.document.querySelector("#hand");
+  const IMG_W = N.IMG_W, IMG_H = N.IMG_H;
+  function client(x, y) {
+    const r = cv.getBoundingClientRect();
+    return { clientX: r.left + (x / IMG_W) * r.width, clientY: r.top + (y / IMG_H) * r.height };
+  }
+  function fire(type, x, y) {
+    const p = client(x, y);
+    cv.dispatchEvent(new w.PointerEvent(type, {
+      clientX: p.clientX, clientY: p.clientY,
+      pointerId: 11, pointerType: "touch", isPrimary: true,
+      bubbles: true, cancelable: true, buttons: type === "pointerup" ? 0 : 1,
+    }));
+  }
+  function imgPt(n, lx, ly) {
+    return [n.cx + lx * Math.cos(n.rot) - ly * Math.sin(n.rot),
+            n.cy + lx * Math.sin(n.rot) + ly * Math.cos(n.rot)];
+  }
+
+  // 从甲根往甲尖一笔拉满：笔宽自动等于甲宽
+  async function paintNail(i, lyFrom = -0.50, lyTo = 0.50) {
+    const n = N.NAILS[i];
+    N.brush.color = N.state.order.design[i].color;
+    const [x0, y0] = imgPt(n, 0, lyFrom * n.h);
+    fire("pointerdown", x0, y0);
+    const steps = 16;
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const [x, y] = imgPt(n, 0, (lyFrom + (lyTo - lyFrom) * t) * n.h);
+      fire("pointermove", x, y);
+      await sleep(6);
+    }
+    fire("pointerup", 0, 0);
+    await sleep(40);
+  }
+
+  if (mode === "live") {
+    for (const i of [4, 3, 1, 0]) await paintNail(i);
+    // 中指涂到一半，按住不放：湿边 + 跟笔高光
+    const n = N.NAILS[2];
+    N.brush.color = N.state.order.design[2].color;
+    let [x0, y0] = imgPt(n, 0, -0.50 * n.h);
+    fire("pointerdown", x0, y0);
+    for (let k = 1; k <= 5; k++) {
+      const [x, y] = imgPt(n, 0, (-0.50 + 0.06 * k) * n.h);
+      fire("pointermove", x, y);
+      await sleep(12);
+    }
+    // 截图前一直保持"还在涂"（湿漆 300ms 会干）
+    const keep = setInterval(() => {
+      const [x, y] = imgPt(n, 0, -0.18 * n.h);
+      fire("pointermove", x, y);
+      const [x2, y2] = imgPt(n, 0, -0.16 * n.h);
+      fire("pointermove", x2, y2);
+    }, 140);
+    window.__keepWet = keep;
+  } else if (mode === "result") {
+    for (const i of [0, 1, 2, 3, 4]) await paintNail(i);
+    await sleep(300);
+    N.deliver();
+    await sleep(300);
+  } else if (mode === "hint") {
+    w.document.querySelector("#dock-color").click();
+    await sleep(200);
+    // 从「颜色」切到「提示」：验证 tab 切换不再空白
+    w.document.querySelector('.stab[data-tab="hint"]').click();
+    await sleep(300);
+  }
+
+  await sleep(400);
+  document.title = "SHOT " + mode;
+})();
+</script>
+</body>
+</html>

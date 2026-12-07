@@ -138,13 +138,16 @@ const CUSTOMERS = ["小雨", "阿棠", "圆圆", "南南", "小满", "露姐", "
 
 const IMG_W = 638, IMG_H = 1051;
 
-/* 底图 hand.png 里量出来的五片甲：甲心、宽高与倾角（弧度） */
+/* 底图 hand.png 里量出来的五片甲：甲心、宽高与倾角（弧度）。
+   2026-12-07 按 nails_mask.png 的 alpha 在「甲本地坐标系」里重测：
+   旧值比蒙版窄约 22%（宽）/10%（高），涂满会露米色边、提示虚线框比甲床小。
+   现在的 w/h 是蒙版实测外沿（各减 1px 抗锯齿边），绘制与判定共用这一组数。 */
 const NAILS = [
-  { d: 0, name: "拇指",   cx:  41, cy: 417, w: 35, h: 82, rot: -0.502 },
-  { d: 1, name: "食指",   cx: 210, cy:  99, w: 40, h: 75, rot: -0.092 },
-  { d: 2, name: "中指",   cx: 357, cy:  57, w: 44, h: 81, rot:  0.000 },
-  { d: 3, name: "无名指", cx: 484, cy: 126, w: 40, h: 75, rot:  0.096 },
-  { d: 4, name: "小指",   cx: 605, cy: 271, w: 32, h: 65, rot:  0.297 },
+  { d: 0, name: "拇指",   cx:  41, cy: 417, w: 42, h: 87, rot: -0.502 },
+  { d: 1, name: "食指",   cx: 210, cy:  99, w: 48, h: 81, rot: -0.092 },
+  { d: 2, name: "中指",   cx: 357, cy:  57, w: 52, h: 88, rot:  0.000 },
+  { d: 3, name: "无名指", cx: 484, cy: 126, w: 48, h: 82, rot:  0.096 },
+  { d: 4, name: "小指",   cx: 605, cy: 271, w: 41, h: 72, rot:  0.297 },
 ];
 
 /* 底图 */
@@ -264,6 +267,76 @@ const FILM = document.createElement("canvas");
 FILM.width = IMG_W; FILM.height = IMG_H;
 const fctx = FILM.getContext("2d");
 
+/* 一片甲「干了的漆面」：圆柱明暗、左右甲缘、甲根阴影、7 条顺甲长的刷纹、
+   主副高光、甲缘线。全部只叠中性色（黑 / 白 / 深棕），不依赖底色，
+   所以玩家手涂的甲（ART 上是纯色）和「她要的」参考图（底色也是同一个纯色）
+   叠完逐像素一致——结算两边不会再一个深一个浅。调用方已 translate/rotate 到甲心。 */
+function nailSurface(ctx, w, h, seed) {
+  const top = -h / 2, bot = h / 2;
+
+  // 底色明暗：上亮下深，做出圆柱感
+  const bg = ctx.createLinearGradient(0, top, 0, bot);
+  bg.addColorStop(0, "rgba(255,255,255,.10)");
+  bg.addColorStop(0.28, "rgba(255,255,255,0)");
+  bg.addColorStop(0.86, "rgba(40,16,10,.05)");
+  bg.addColorStop(1, "rgba(40,16,10,.16)");
+  ctx.fillStyle = bg;
+  ctx.fillRect(-w / 2, top, w, h);
+
+  // 左右甲缘压深
+  const vg = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  vg.addColorStop(0, "rgba(46,20,14,.26)");
+  vg.addColorStop(0.12, "rgba(46,20,14,0)");
+  vg.addColorStop(0.88, "rgba(46,20,14,0)");
+  vg.addColorStop(1, "rgba(46,20,14,.22)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(-w / 2, top, w, h);
+
+  // 甲根阴影：底部 22%
+  const rg = ctx.createLinearGradient(0, h * 0.28, 0, bot);
+  rg.addColorStop(0, "rgba(84,44,32,0)");
+  rg.addColorStop(1, "rgba(84,44,32,.24)");
+  ctx.fillStyle = rg;
+  ctx.fillRect(-w / 2, top, w, h);
+
+  // 刷纹 7 条，顺着甲长（不是顺手指移动），1.1px，明暗各半
+  const rnd = mulberry32(9001 + (seed || 0) * 137);
+  for (let k = 0; k < 7; k++) {
+    const x = -w / 2 + (w * (k + 0.5)) / 7 + (rnd() - 0.5) * w * 0.05;
+    ctx.strokeStyle = k % 2 ? "rgba(30,14,10,.06)" : "rgba(255,255,255,.065)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bot);
+    ctx.stroke();
+  }
+
+  // 主高光
+  const mg = ctx.createLinearGradient(-w * 0.30, -h * 0.42, w * 0.02, h * 0.10);
+  mg.addColorStop(0, "rgba(255,255,255,.62)");
+  mg.addColorStop(0.55, "rgba(255,255,255,.10)");
+  mg.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = mg;
+  ctx.beginPath();
+  ctx.ellipse(-w * 0.15, -h * 0.13, w * 0.26, h * 0.34, -0.30, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 副高光
+  const sg = ctx.createLinearGradient(w * 0.10, h * 0.10, w * 0.40, h * 0.45);
+  sg.addColorStop(0, "rgba(255,255,255,.16)");
+  sg.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.30, h * 0.26, w * 0.10, h * 0.22, 0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 甲缘线
+  nailPath(ctx, 0, 0, w, h);
+  ctx.strokeStyle = "rgba(70,38,30,.16)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
 function polishFilm() {
   fctx.setTransform(1, 0, 0, 1, 0, 0);
   fctx.globalCompositeOperation = "source-over";
@@ -271,47 +344,11 @@ function polishFilm() {
   fctx.clearRect(0, 0, IMG_W, IMG_H);
   fctx.drawImage(ART, 0, 0);
   fctx.globalCompositeOperation = "source-atop"; // 只叠在漆面上，不碰甲床
-  // 玩家每一笔的刷痕，顺着笔触方向，叠在漆面里
-  fctx.drawImage(TEX, 0, 0);
   NAILS.forEach((n, i) => {
     fctx.save();
     fctx.translate(n.cx, n.cy);
     fctx.rotate(n.rot);
-    const w = n.w, h = n.h;
-
-    // 圆柱明暗：两边略深
-    const g = fctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-    g.addColorStop(0, "rgba(40,20,16,.15)");
-    g.addColorStop(0.20, "rgba(255,255,255,.09)");
-    g.addColorStop(0.52, "rgba(255,255,255,.02)");
-    g.addColorStop(0.80, "rgba(255,255,255,.09)");
-    g.addColorStop(1, "rgba(40,20,16,.17)");
-    fctx.fillStyle = g;
-    fctx.fillRect(-w / 2, -h / 2, w, h);
-
-    // 刷纹：干漆上的细纹，留一点底噪（玩家的笔触刷痕在 TEX 层里）
-    const rnd = mulberry32(9001 + i * 137);
-    for (let k = 0; k < 5; k++) {
-      const x = -w / 2 + rnd() * w;
-      const a = 0.018 + rnd() * 0.032;
-      fctx.strokeStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(24,12,10,${a})`;
-      fctx.lineWidth = 0.7 + rnd() * 1.1;
-      fctx.beginPath();
-      fctx.moveTo(x + (rnd() - 0.5) * 2, -h * 0.5);
-      fctx.lineTo(x + (rnd() - 0.5) * 6, h * 0.5);
-      fctx.stroke();
-    }
-
-    // 湿亮高光
-    const hg = fctx.createLinearGradient(-w * 0.45, -h * 0.5, w * 0.1, h * 0.2);
-    hg.addColorStop(0, "rgba(255,255,255,.40)");
-    hg.addColorStop(0.5, "rgba(255,255,255,.05)");
-    hg.addColorStop(1, "rgba(255,255,255,0)");
-    fctx.fillStyle = hg;
-    fctx.beginPath();
-    fctx.ellipse(-w * 0.12, -h * 0.16, w * 0.22, h * 0.30, -0.3, 0, Math.PI * 2);
-    fctx.fill();
-
+    nailSurface(fctx, n.w, n.h, i);
     fctx.restore();
   });
   fctx.globalCompositeOperation = "source-over";
@@ -345,19 +382,8 @@ function composeArt() {
     cctx.restore();
   });
 
-  // 一层很淡的甲面光泽，让手绘的甲也有亮面
-  NAILS.forEach((n) => {
-    cctx.save();
-    cctx.translate(n.cx, n.cy);
-    cctx.rotate(n.rot);
-    const g = cctx.createLinearGradient(-n.w / 2, -n.h / 2, n.w * 0.25, n.h * 0.35);
-    g.addColorStop(0, "rgba(255,255,255,.10)");
-    g.addColorStop(0.55, "rgba(255,255,255,.02)");
-    g.addColorStop(1, "rgba(60,30,20,.04)");
-    cctx.fillStyle = g;
-    cctx.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
-    cctx.restore();
-  });
+  // 甲面光泽已由 nailSurface 统一叠在漆面上，这里不再额外加一层，
+  // 否则「你涂的」会比「她要的」多一道亮，结算对照又对不上。
 
   if (maskReady) {
     cctx.globalCompositeOperation = "destination-in";
@@ -446,7 +472,6 @@ function paintReal(ctx, n, cfg, active) {
     ctx.save();
     ctx.translate(n.cx, n.cy);
     ctx.rotate(n.rot);
-    ctx.scale(1.16, 1.10);
     nailPath(ctx, 0, 0, n.w, n.h);
     ctx.strokeStyle = "rgba(176,86,106,.9)";
     ctx.lineWidth = 2.2;
@@ -465,49 +490,11 @@ function paintNailArt(ctx, w, h, cfg, seed) {
   ctx.fillStyle = col;
   ctx.fillRect(-w / 2, -h / 2, w, h);
 
-  // 圆柱明暗：两边略深（同 polishFilm）
-  const vg = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
-  vg.addColorStop(0, "rgba(40,20,16,.15)");
-  vg.addColorStop(0.20, "rgba(255,255,255,.09)");
-  vg.addColorStop(0.52, "rgba(255,255,255,.02)");
-  vg.addColorStop(0.80, "rgba(255,255,255,.09)");
-  vg.addColorStop(1, "rgba(40,20,16,.17)");
-  ctx.fillStyle = vg;
-  ctx.fillRect(-w / 2, -h / 2, w, h);
-
-  // 干漆细纹：和 polishFilm 一样留一点底噪
-  const rnd = mulberry32(9001 + ((seed || 0) % 997) * 7);
-  for (let k = 0; k < 5; k++) {
-    const x = -w / 2 + rnd() * w;
-    const a = 0.018 + rnd() * 0.032;
-    ctx.strokeStyle = rnd() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(24,12,10,${a})`;
-    ctx.lineWidth = 0.7 + rnd() * 1.1;
-    ctx.beginPath();
-    ctx.moveTo(x + (rnd() - 0.5) * 2, -h * 0.5);
-    ctx.lineTo(x + (rnd() - 0.5) * 6, h * 0.5);
-    ctx.stroke();
-  }
+  // 干漆表面：和玩家手涂的甲共用 nailSurface，结算两侧同色必须逐像素一致
+  nailSurface(ctx, w, h, ((seed || 0) % 997) * 7);
 
   paintFinish(ctx, 0, 0, w, h, cfg, seed);
   paintDecor(ctx, 0, 0, w, h, cfg);
-
-  // 湿亮高光（同 polishFilm）
-  const lg = ctx.createLinearGradient(-w * 0.45, -h * 0.5, w * 0.1, h * 0.2);
-  lg.addColorStop(0, "rgba(255,255,255,.40)");
-  lg.addColorStop(0.5, "rgba(255,255,255,.05)");
-  lg.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = lg;
-  ctx.beginPath();
-  ctx.ellipse(-w * 0.12, -h * 0.16, w * 0.22, h * 0.30, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 甲面淡光泽：同 composeArt 里那层
-  const gl = ctx.createLinearGradient(-w / 2, -h / 2, w * 0.25, h * 0.35);
-  gl.addColorStop(0, "rgba(255,255,255,.10)");
-  gl.addColorStop(0.55, "rgba(255,255,255,.02)");
-  gl.addColorStop(1, "rgba(60,30,20,.04)");
-  ctx.fillStyle = gl;
-  ctx.fillRect(-w / 2, -h / 2, w, h);
 }
 
 /* 样式：纯色 / 法式 / 渐变 / 细闪（参考图用） */
@@ -926,50 +913,25 @@ function paintDecorAt(ctx, w, shape, variant, lx, ly) {
 function paintNail(ctx, cx, cy, w, h, cfg, seed) {
   const bare = cfg.color === "bare";
   const col = bare ? "#eecabb" : (COLOR_MAP[cfg.color] || COLORS[0]).hex;
-  const top = cy - h / 2, bot = cy + h / 2;
 
   ctx.save();
   nailPath(ctx, cx, cy, w, h);
   ctx.clip();
 
-  const g = ctx.createLinearGradient(0, top, 0, bot);
-  g.addColorStop(0, shade(col, 0.16));
-  g.addColorStop(0.30, col);
-  g.addColorStop(0.86, shade(col, -0.08));
-  g.addColorStop(1, shade(col, -0.22));
-  ctx.fillStyle = g;
-  ctx.fillRect(cx - w / 2, top, w, h);
+  ctx.fillStyle = col;
+  ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
 
-  if (bare) {
-    ctx.fillStyle = "rgba(255,255,255,.18)";
-    ctx.fillRect(cx - w / 2, top, w, h * 0.42);
-  } else {
+  // 和手上 / 结算共用同一套干漆表面
+  ctx.save();
+  ctx.translate(cx, cy);
+  nailSurface(ctx, w, h, seed);
+  ctx.restore();
+
+  if (!bare) {
     paintFinish(ctx, cx, cy, w, h, cfg, seed);
     paintDecor(ctx, cx, cy, w, h, cfg);
   }
-
-  const vg = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
-  vg.addColorStop(0, "rgba(46,20,14,.20)");
-  vg.addColorStop(0.18, "rgba(46,20,14,0)");
-  vg.addColorStop(0.82, "rgba(46,20,14,0)");
-  vg.addColorStop(1, "rgba(46,20,14,.22)");
-  ctx.fillStyle = vg;
-  ctx.fillRect(cx - w / 2, top, w, h);
-
-  const lg = ctx.createLinearGradient(cx - w * 0.45, top, cx + w * 0.15, bot);
-  lg.addColorStop(0, "rgba(255,255,255,.62)");
-  lg.addColorStop(0.45, "rgba(255,255,255,.08)");
-  lg.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = lg;
-  ctx.beginPath();
-  ctx.ellipse(cx - w * 0.15, cy - h * 0.13, w * 0.22, h * 0.30, -0.4, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
-
-  nailPath(ctx, cx, cy, w, h);
-  ctx.strokeStyle = "rgba(70,38,30,.14)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
 }
 
 /* ================= 画笔 ================= */
@@ -986,6 +948,16 @@ function nailAt(x, y) {
   NAILS.forEach((n) => {
     const q = localQ(n, x, y);
     if (q < 1 && q < bestQ) { bestQ = q; best = n.d; }
+  });
+  return best;
+}
+
+/* 落笔吸附：离甲稍微近一点（q < lim）就算落到这只甲上 */
+function nearestNail(x, y, lim) {
+  let best = -1, bq = lim;
+  NAILS.forEach((n) => {
+    const q = localQ(n, x, y);
+    if (q < bq) { bq = q; best = n.d; }
   });
   return best;
 }
@@ -1010,54 +982,109 @@ function rndAt(a, b) {
    干了以后的整体刷纹和湿亮由 composeArt 里的漆面膜再统一叠一层 */
 function paintPolishStroke(o, x0, y0, x1, y1) {
   const col = hexOf(o.color);
-  const W = o.size;
+  // 落笔锁在整片甲上：笔宽 = 1.02 × 甲宽，一笔下去就是一整片漆；
+  // 粗细笔不改笔宽，只改 nailSurface 里的刷纹密度（细 9 / 中 7 / 粗 5）。
+  const n = o.nail >= 0 ? NAILS[o.nail] : null;
+  const W = n ? n.w * 1.02 : o.size;
 
   actx.save();
-  actx.lineCap = "round";
   actx.lineJoin = "round";
   actx.globalCompositeOperation = "source-over";
   actx.globalAlpha = 1;
   actx.strokeStyle = col;
+  actx.fillStyle = col;
   actx.lineWidth = W;
-  lineSeg(actx, x0, y0, x1, y1);
+  if (n) {
+    // 笔身用平头，前沿不会像圆棍那样伸出刷头一半宽；起笔补一个圆头把甲尖的圆角盖住
+    actx.lineCap = "butt";
+    if (o.freshStart) {
+      actx.beginPath();
+      actx.arc(x0, y0, W / 2, 0, Math.PI * 2);
+      actx.fill();
+    }
+    lineSeg(actx, x0, y0, x1, y1);
+    // 刷头前面一小段湿漆的圆弧（跟着笔走，约 0.22 甲宽）
+    const ang = Math.atan2(y1 - y0, x1 - x0) + Math.PI / 2;
+    actx.beginPath();
+    actx.ellipse(x1, y1, W / 2, W * 0.22, ang, 0, Math.PI);
+    actx.fill();
+  } else {
+    actx.lineCap = "round";
+    lineSeg(actx, x0, y0, x1, y1);
+  }
   actx.restore();
-
-  paintBrushTexture(o, x0, y0, x1, y1);
 }
 
-/* 顺着笔触方向的一束刷毛：亮丝暗丝数量各半、透明度相同，一整笔的平均色不偏，
-   只会看出丝状的纹理；同一个 seed 每次画出来一样，撤销重放不会变样。 */
-function paintBrushTexture(o, x0, y0, x1, y1) {
-  const dx = x1 - x0, dy = y1 - y0;
-  const len = Math.hypot(dx, dy);
-  const ux = len > 1e-4 ? dx / len : 1, uy = len > 1e-4 ? dy / len : 0;
-  const nx = -uy, ny = ux;          // 笔触的法线
-  const W = o.size, sd = o.seed || 0;
+/* 落笔/抬手后的湿漆：湿边 + 跟笔的一小段高光，纯粹是显示层，
+   300ms 不落笔就收掉，不影响判分（判分只读 ART 的纯色）。 */
+let wetUntil = 0;
 
-  tctx.save();
-  tctx.lineCap = "round";
-  tctx.lineJoin = "round";
-  tctx.globalCompositeOperation = "source-over";
+/* 湿漆层：只在「还在涂」的 300ms 内出现——刷头前沿一道湿边、前沿下面 7 根短刷毛
+   的小毛刺、笔尖后方一段跟笔高光和一个漆珠。纯显示层，判分只读 ART。 */
+function drawWetOverlay(ctx) {
+  if (!live || !live.op || live.op.nail < 0) return;
+  if (performance.now() > wetUntil) return;
+  const n = NAILS[live.op.nail];
+  const [x, y] = live.last;
+  const [dx0, dy0] = live.dir || [0, 1];
+  const W = n.w;
+  const cr = Math.cos(n.rot), sr = Math.sin(n.rot);
+  const cr2 = Math.cos(-n.rot), sr2 = Math.sin(-n.rot);
 
-  const n = W < 12 ? 4 : W < 20 ? 6 : 8;   // 偶数：亮暗各一半
-  const lightCol = shadeL(o.color, 0.09);
-  const darkCol = shadeL(o.color, -0.09); // 在 HSL 明度上对称加减，一整笔的平均色不偏
-  for (let k = 0; k < n; k++) {
-    const jit = (rndAt(sd * 0.017 + x0 * 0.013, y0 * 0.021 + k * 5.3) - 0.5) * W * 0.12;
-    const off = ((k + 0.5) / n - 0.5) * W * 0.80 + jit;
-    const light = k % 2 === 0;
-    const a = 0.20 + 0.14 * rndAt(sd * 0.013 + k * 3.17, k * 7.71 + 1.3);
-    tctx.strokeStyle = light ? lightCol : darkCol;
-    tctx.globalAlpha = a;
-    tctx.lineWidth = Math.max(0.7, (W / n) * (0.45 + 0.28 * rndAt(sd + k * 2.1, 3.7)));
-    tctx.beginPath();
-    tctx.moveTo(x0 + nx * off, y0 + ny * off);
-    tctx.lineTo(x1 + nx * off, y1 + ny * off);
-    tctx.stroke();
+  // 手指位置和方向换到甲的本地坐标
+  const ax = x - n.cx, ay = y - n.cy;
+  const lx = ax * cr2 - ay * sr2;
+  const ly = ax * sr2 + ay * cr2;
+  const ldx = dx0 * cr2 - dy0 * sr2;
+  const ldy = dx0 * sr2 + dy0 * cr2;
+  const px = -ldy, py = ldx;           // 前沿的法线
+  const fx = lx + ldx * W * 0.16, fy = ly + ldy * W * 0.16;  // 刷头前沿
+  const half = W * 0.46;
+
+  ctx.save();
+  ctx.translate(n.cx, n.cy);
+  ctx.rotate(n.rot);
+  nailPath(ctx, 0, 0, n.w * 1.02, n.h);
+  ctx.clip();
+  ctx.lineCap = "round";
+
+  // 湿边：横跨甲宽的一道深色细线，前面微微鼓一点
+  ctx.strokeStyle = "rgba(90,30,45,.30)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(fx - px * half, fy - py * half);
+  ctx.quadraticCurveTo(fx + ldx * 5, fy + ldy * 5, fx + px * half, fy + py * half);
+  ctx.stroke();
+
+  // 前沿的 7 根短刷毛毛刺
+  ctx.strokeStyle = "rgba(90,30,45,.22)";
+  ctx.lineWidth = 1.2;
+  for (let k = 0; k < 7; k++) {
+    const t = (k + 0.5) / 7 - 0.5;
+    const bx = fx + px * half * 2 * t, by = fy + py * half * 2 * t;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + ldx * 4, by + ldy * 4);
+    ctx.stroke();
   }
-  tctx.globalAlpha = 1;
 
-  tctx.restore();
+  // 跟笔高光：笔尖后方 20px 高、0.44 甲宽，白 34% 渐隐
+  const bx = fx - ldx * 10, by = fy - ldy * 10;
+  const hg = ctx.createLinearGradient(fx - ldx * 20, fy - ldy * 20, fx, fy);
+  hg.addColorStop(0, "rgba(255,255,255,0)");
+  hg.addColorStop(1, "rgba(255,255,255,.34)");
+  ctx.fillStyle = hg;
+  ctx.beginPath();
+  ctx.ellipse(bx, by, W * 0.22, 10, Math.atan2(ldy, ldx) + Math.PI / 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 漆珠：刷头前沿一点湿漆
+  ctx.fillStyle = "rgba(255,255,255,.30)";
+  ctx.beginPath();
+  ctx.arc(fx + ldx * 2, fy + ldy * 2, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 /* 把一段笔画真正画到 ART 上（live 时）；撤销重放也走这里 */
@@ -1149,11 +1176,14 @@ function rebuildArt() {
   resetStats();
   ops.forEach((op) => {
     if (op.type === "stroke") {
+      op.freshStart = true;
       for (let i = 1; i < op.points.length; i++) {
         const a = op.points[i - 1], b = op.points[i];
         paintSegment(op, a[0], a[1], b[0], b[1]);
+        op.freshStart = false;
       }
       if (op.points.length === 1) paintSegment(op, op.points[0][0], op.points[0][1], op.points[0][0] + 0.01, op.points[0][1]);
+      op.freshStart = false;
     } else if (op.type === "decor") {
       decors.push({ d: op.d, type: op.decor, variant: op.variant, lx: op.lx, ly: op.ly });
     } else if (op.type === "clear") {
@@ -1272,7 +1302,11 @@ $("#dock-hint").onclick = () => {
 $("#hint-show").onclick = () => { hintOn = !hintOn; syncHintChip(); scheduleRender(); };
 $("#sheet-done").onclick = closeSheet;
 sheetMask.onclick = closeSheet;
-$$(".stab").forEach((b) => (b.onclick = () => setSheetTab(b.dataset.tab)));
+$$(".stab").forEach((b) => (b.onclick = () => {
+  setSheetTab(b.dataset.tab);
+  // 切到「提示」时面板要现算一遍，不然只切 tab 会是空白
+  if (b.dataset.tab === "hint") renderHintPanel();
+}));
 $("#decor-off").onclick = () => { decorShape = null; syncTools(); closeSheet(); };
 
 /* ================= 提示：每只甲还差什么，点一下看成品 ================= */
@@ -1316,16 +1350,20 @@ function updateGuidance() {
   if (!el) return;
   if (state.free || !state.order) {
     el.textContent = "自由设计：选颜色直接涂，装饰点一下放在甲面上。";
+    el.style.removeProperty("--dot");
     return;
   }
   const g = hintDiag || diagnose();
   let idx = -1;
   for (let i = 0; i < g.length; i++) if (g[i].pts < 3) { idx = i; break; }
-  if (idx < 0) { el.textContent = "五只都做好了，点「交货」。"; return; }
+  if (idx < 0) { el.textContent = "五只都做好了，点「交货」。"; el.style.removeProperty("--dot"); return; }
   const todo = todoFor(g[idx], idx);
   const g0 = g[idx];
   const painted = !g0.colorOk && g0.dom && COLOR_MAP[g0.dom] ? `（现在涂成了${COLOR_MAP[g0.dom].name}）` : "";
   el.textContent = `下一步 · ${FINGER_NAMES[idx]}${painted}：${todo.join("，")}`;
+  // 下一步要用的目标色，做成 chip 前面那个小圆点
+  const tc = COLOR_MAP[state.order.design[idx].color];
+  if (tc) el.style.setProperty("--dot", tc.hex);
 }
 
 function renderHintPanel() {
@@ -1406,10 +1444,10 @@ function drawHintOverlay(ctx) {
     ctx.save();
     ctx.translate(n.cx, n.cy);
     ctx.rotate(n.rot);
-    nailPath(ctx, 0, 0, n.w * 1.20, n.h * 1.12);
+    nailPath(ctx, 0, 0, n.w * 1.04, n.h * 1.03);
     ctx.setLineDash([6, 5]);
     ctx.lineWidth = sel ? 3.2 : 2.2;
-    ctx.strokeStyle = sel ? "rgba(176,86,106,1)" : "rgba(176,86,106,.55)";
+    ctx.strokeStyle = sel ? "rgba(176,86,106,1)" : "rgba(176,86,106,.72)";
     ctx.stroke();
     ctx.restore();
   });
@@ -1451,10 +1489,13 @@ let handW = 340;
 
 function renderHand() {
   const wrap = $(".hand-wrap");
-  handW = Math.min(400, Math.max(260, wrap.clientWidth - 8));
+  handW = Math.min(400, Math.max(260, wrap.clientWidth));
   drawPaintedHand($("#hand"), handW);
   const ctx = $("#hand").getContext("2d");
-  if (ctx) drawHintOverlay(ctx);
+  if (ctx) {
+    drawWetOverlay(ctx);
+    drawHintOverlay(ctx);
+  }
 }
 
 let rafPending = false;
@@ -1469,8 +1510,8 @@ function redrawAll() {
     renderHand();
     if (state.order) renderRef();
   } else if (state.screen === "result" && state.order) {
-    drawPaintedHand($("#res-yours"), 140);
-    drawHand($("#res-target"), state.order.design, { width: 140 });
+    drawPaintedHand($("#res-yours"), 170);
+    drawHand($("#res-target"), state.order.design, { width: 170 });
   } else if (state.screen === "home") {
     drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   }
@@ -1689,35 +1730,63 @@ function beginStroke(ev) {
     return;
   }
 
+  // 落笔锁在最近的一片甲上（localQ < 1.6），一笔只涂这一只
+  const lock = nearestNail(x, y, 1.6);
+  let sx = x, sy = y;
+  if (lock >= 0) {
+    const n = NAILS[lock];
+    const dx = x - n.cx, dy = y - n.cy;
+    const cr = Math.cos(n.rot), sr = Math.sin(n.rot);
+    const lx = dx * cr + dy * sr;
+    const ly = -dx * sr + dy * cr;
+    // 起点离甲中线 < 0.25 甲宽就自动对中，笔宽撑满整片
+    if (Math.abs(lx) < n.w * 0.25) {
+      sx = n.cx - ly * sr;
+      sy = n.cy + ly * cr;
+    }
+  }
+
   const op = {
     type: "stroke",
     mode: brush.mode,
     color: brush.color,
     size: brush.size,
     seed: (Math.random() * 1e6) | 0,
-    points: [[x, y]],
+    nail: lock,
+    points: [[sx, sy]],
     specks: [],
   };
   ops.push(op);
-  live = { op, last: [x, y] };
-  paintSegment(op, x, y, x + 0.01, y);
+  live = { op, last: [sx, sy], dir: [0, 1] };
+  op.freshStart = true;
+  paintSegment(op, sx, sy, sx + 0.01, sy);
+  op.freshStart = false;
+  wetUntil = performance.now() + 300;
   scheduleRender();
 }
 
+let wetTimer = 0;
 function moveStroke(ev) {
   if (!live) return;
   const [x, y] = toImage(ev);
   const [lx, ly] = live.last;
-  if (Math.hypot(x - lx, y - ly) < 1.2) return;
+  const len = Math.hypot(x - lx, y - ly);
+  if (len < 1.2) return;
+  live.dir = [(x - lx) / len, (y - ly) / len];
   live.op.points.push([x, y]);
   paintSegment(live.op, lx, ly, x, y);
   live.last = [x, y];
+  wetUntil = performance.now() + 300;
+  clearTimeout(wetTimer);
+  wetTimer = setTimeout(() => { if (live) scheduleRender(); }, 320);
   scheduleRender();
 }
 
 function endStroke() {
   if (!live) return;
   live = null;
+  wetUntil = 0;
+  clearTimeout(wetTimer);
   refreshHints();
   scheduleRender();
 }
@@ -2090,8 +2159,8 @@ function deliver() {
   });
   $("#res-detail").textContent = misses.join("　");
 
-  drawPaintedHand($("#res-yours"), 140);
-  drawHand($("#res-target"), state.order.design, { width: 140 });
+  drawPaintedHand($("#res-yours"), 170);
+  drawHand($("#res-target"), state.order.design, { width: 170 });
 
   $("#next").textContent = "下一位客人";
   state.level += 1;
@@ -2155,3 +2224,6 @@ syncTools();
 /* 直接打开 play / free 的入口（调试与分享用） */
 if (location.hash === "#play") startOrder();
 if (location.hash === "#free") startFree();
+
+/* 截图 / 自测入口：只读几个句柄，给 tools/shot.html 用 */
+window.__nail = { IMG_W, IMG_H, NAILS, COLOR_MAP, state, brush, startOrder, deliver, setBrush, diagnose, renderHand };
