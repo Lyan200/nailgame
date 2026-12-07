@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GROWTH RUNNING</title>
+<style>
+  html,body{margin:0;font:12px/1.5 -apple-system,"PingFang SC",sans-serif;background:#fff;color:#222}
+  #out{white-space:pre-wrap;padding:10px}
+  .f{position:fixed;left:-9999px;top:0;border:0}
+</style>
+</head>
+<body>
+<pre id="out">RUNNING…</pre>
+<iframe id="g390" class="f" width="390" height="844" src="../index.html"></iframe>
+<script>
+const out = [], fail = [];
+function log(s){ out.push(s); document.getElementById("out").textContent = out.join("\n"); }
+function ok(name, cond, detail){
+  log((cond ? "PASS  " : "FAIL  ") + name + (detail === undefined ? "" : "  " + JSON.stringify(detail)));
+  if (!cond) fail.push(name);
+}
+function flush(tag){
+  log("\n" + (fail.length ? "FAILED: " + fail.join(", ") : "ALL PASS") + " " + (tag || ""));
+  document.title = fail.length ? "FAIL" : "DONE";
+}
+function waitLoad(f){
+  return new Promise((res) => { if (f.contentWindow.__nail) return res(); f.addEventListener("load", () => res()); });
+}
+function waitFor(fn, ms){
+  return new Promise((res, rej) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      let v = false; try { v = fn(); } catch (e) {}
+      if (v) { clearInterval(iv); res(v); }
+      else if (Date.now() - t0 > ms) { clearInterval(iv); rej(new Error("timeout")); }
+    }, 40);
+  });
+}
+async function mkIframe(w, h, src){
+  const f = document.createElement("iframe");
+  f.width = w; f.height = h; f.className = "f";
+  f.src = src || "../index.html";
+  document.body.appendChild(f);
+  await waitLoad(f);
+  await waitFor(() => f.contentWindow.__nail && f.contentWindow.__nail.NAILS && f.contentWindow.__nail.NAILS.length === 5, 15000);
+  return f;
+}
+
+/* 用游戏自己的 paintNail 涂，和客人参考图同一套笔触；装饰按判定数据 push */
+function shiftColor(id){ const n = parseInt(id.replace(/^[a-z]+/, ""), 10); return id.replace(/\d+$/, "") + (n < 4 ? n + 1 : n - 1); }
+function paintDesign(w, bad){
+  const N = w.__nail;
+  N.clearArt();
+  const c = N.actx;
+  N.state.order.design.forEach((d, i) => {
+    const n = N.NAILS[i];
+    const top = -n.h / 2;
+    c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+    // 甲面铺满客人的颜色（不叠 hand.png 的表面噪点，判色层平时也只有笔迹）
+    c.fillStyle = N.COLOR_MAP[bad ? shiftColor(d.color) : d.color].hex;
+    c.fillRect(-n.w / 2, top, n.w, n.h);
+    if (d.finish === "french") {
+      // 只把「指尖区」(ly < -0.16h) 涂白，甲身保持本甲色
+      c.beginPath();
+      c.ellipse(0, top + n.h * 0.18, n.w * 0.86, n.h * 0.19, 0, 0, Math.PI * 2);
+      c.fillStyle = "#fdf7ef"; c.fill();
+    } else if (d.finish === "ombre") {
+      // 由指尖向下淡出，甲身不压光
+      const g = c.createLinearGradient(0, top, 0, top + n.h * 0.34);
+      g.addColorStop(0, "rgba(255,255,255,.88)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = g;
+      c.fillRect(-n.w / 2, top, n.w, n.h * 0.34);
+    } else if (d.finish === "glitter") {
+      N.getStats()[i].glitter = 20;
+    }
+    c.restore();
+  });
+  const dc = N.getDecors();
+  N.state.order.design.forEach((d, i) => {
+    if (d.decor === "none") return;
+    const need = { crystal: 1, pearl: 3, flower: 1, gold: 3 }[d.decor];
+    const type = { crystal: "crystal", pearl: "pearl", flower: "flower", gold: "star" }[d.decor];
+    for (let k = 0; k < need; k++) dc.push({ d: i, type, variant: "white", lx: 0, ly: (k - 1) * 8 });
+  });
+}
+function resetSave(N, orders){
+  Object.assign(N.getSave(), { orders: orders, wallet: 0, pendingUpgrade: 0, upgradeSeen: 1 + (orders >= 50) + (orders >= 150) + (orders >= 350), lastDaily: "", lastOrders: [], regular: {} });
+  N.state.level = orders; N.state.total = 0;
+}
+
+const TIER_MONEY = [[0,40,80,120],[0,60,120,180],[0,100,200,300],[0,160,320,480]];
+const TH = [50,150,350];
+const tierOf = (n) => 1 + (n >= TH[0] ? 1 : 0) + (n >= TH[1] ? 1 : 0) + (n >= TH[2] ? 1 : 0);
+const BASE = ["小雨","阿棠","圆圆","南南","小满","露姐","Lily","阿紫"];
+const T2 = ["陈姐","阿哲","小鹿","Momo"];
+const T3 = ["苏苏","Kiki","林太","阿May"];
+const T4 = ["顾小姐","Yuki","安安"];
+
+(async () => {
+  try {
+    const f390 = await mkIframe(390, 844);
+    const w = f390.contentWindow;
+    const N = w.__nail;
+    w.localStorage.removeItem("nail_save_v1");
+    resetSave(N, 0);
+    N.setUpgradeInstant(true);
+
+    log("引擎就绪 · 起单");
+    let orders = 0, upAt = [], dailySeen = 0, regularSeen = 0, dailyNames = [];
+    let badMoney = [], badPts = [], badCustomer = [], colors83 = 0, threeColorBefore81 = 0;
+    let landmark = {}, kinds = {};
+    const t0 = performance.now();
+
+    for (let k = 0; k < 350; k++) {
+      const no = N.state.level + 1;
+      if (N.state.screen !== "play") N.startOrder();
+      const o = N.state.order;
+      const tier = tierOf(no - 1); // 这单开在几级店
+      kinds[o.kind || "normal"] = (kinds[o.kind || "normal"] || 0) + 1;
+
+      const colors = new Set(o.design.map((d) => d.color)).size;
+      if ((no >= 11 && no <= 80) && colors > 2) threeColorBefore81++;
+      if (no >= 81 && colors === 3) colors83++;
+
+      paintDesign(w);
+      const pts = N.diagnose().reduce((a, g) => a + g.pts, 0);
+      if (pts !== 15) badPts.push({ no, pts });
+
+      if (o.kind !== "landmark" && o.kind !== "daily" && no > 10) {
+        const all = BASE.concat(T2).concat(T3).concat(T4);
+        if (!all.includes(o.name)) badCustomer.push({ no, name: o.name, why: "陌生客人" });
+        if (no < 50 && T2.includes(o.name)) badCustomer.push({ no, name: o.name, why: "2 级客提前来了" });
+        if (no < 150 && T3.includes(o.name)) badCustomer.push({ no, name: o.name, why: "3 级客提前来了" });
+        if (no < 350 && T4.includes(o.name)) badCustomer.push({ no, name: o.name, why: "4 级客提前来了" });
+      }
+      if (o.kind === "daily") { dailySeen++; dailyNames.push(no); }
+      if (o.kind === "regular") regularSeen++;
+      if ([50, 150, 350].includes(no)) landmark[no] = o.name;
+
+      const tBefore = tierOf(N.state.level);
+      const before = N.state.total;
+      N.deliver();
+      const delta = N.state.total - before;
+      const stars = pts >= 15 ? 3 : pts >= 11 ? 2 : pts >= 6 ? 1 : 0;
+      let exp = TIER_MONEY[tBefore - 1][stars];
+      if (o.kind === "daily") exp *= 2;
+      else if (o.kind === "regular") exp = Math.round((exp * 1.2) / 10) * 10;
+      if (delta !== exp) badMoney.push({ no, tier: tBefore, stars, kind: o.kind, delta, exp });
+
+      const tAfter = tierOf(N.state.level);
+      if (tAfter > tBefore) upAt.push({ at: N.state.level, tier: tAfter });
+      N.nextOrder();
+      orders = N.state.level;
+    }
+    const ms = Math.round(performance.now() - t0);
+
+    log("\n跑满 350 单 · " + ms + "ms · 钱包 ¥" + N.state.total);
+    ok("跑满 350 单无异常", orders === 350, orders);
+    ok("每单都判 15/15（判定未被改动）", badPts.length === 0, badPts.slice(0, 5));
+    ok("收入完全匹配四级表（含每日 ×2 / 回头 ×1.2）", badMoney.length === 0, badMoney.slice(0, 5));
+    ok("升级三次且只在 50/150/350 结束那一单", JSON.stringify(upAt) === JSON.stringify([{ at: 50, tier: 2 }, { at: 150, tier: 3 }, { at: 350, tier: 4 }]), upAt);
+    ok("门槛单固定客人 陈姐/林太/安安", landmark[50] === "陈姐" && landmark[150] === "林太" && landmark[350] === "安安", landmark);
+    ok("客人按等级池解锁、没有提前来", badCustomer.length === 0, badCustomer.slice(0, 5));
+    ok("第 11–80 单不出现三色", threeColorBefore81 === 0, threeColorBefore81);
+    ok("第 81 单起出现三色", colors83 > 0, colors83);
+    ok("每日限定一天只出一次", dailySeen === 1, dailyNames);
+    ok("回头客出现过", regularSeen > 0, regularSeen);
+    ok("门槛单都是 landmark 类型", kinds.landmark >= 3, kinds);
+    ok("升级动画只播三次", N.getUpgradeCount() === 3, N.getUpgradeCount());
+    const sv = N.getSave();
+    ok("存档：orders=350 / upgradeSeen=4 / pending=0", sv.orders === 350 && sv.upgradeSeen === 4 && sv.pendingUpgrade === 0, { orders: sv.orders, seen: sv.upgradeSeen, pending: sv.pendingUpgrade });
+    ok("顶栏 L4：工作室 + 共 350 单 · 口碑", w.document.querySelector("#tier-pill").textContent === "工作室" && /共 350 单/.test(w.document.querySelector("#shop-gap").textContent), [w.document.querySelector("#tier-pill").textContent, w.document.querySelector("#shop-gap").textContent]);
+
+    /* ===== 刷新不丢 + 不重播 ===== */
+    const f2 = await mkIframe(390, 844);
+    const w2 = f2.contentWindow;
+    const N2 = w2.__nail;
+    N2.setUpgradeInstant(true);
+    await new Promise((r) => setTimeout(r, 200));
+    ok("刷新后进度还在：orders=350 / 等级 4", N2.state.level === 350 && N2.tierOf(N2.state.level) === 4, { level: N2.state.level, tier: N2.tierOf(N2.state.level) });
+    ok("刷新后不再重播升级动画", N2.getUpgradeCount() === 0 && N2.getSave().pendingUpgrade === 0, N2.getUpgradeCount());
+    ok("首页 L4：指尖工作室 / 共 350 单", w2.document.querySelector("#home-title").textContent === "指尖工作室" && /共 350 单/.test(w2.document.querySelector("#best").textContent), [w2.document.querySelector("#home-title").textContent, w2.document.querySelector("#best").textContent]);
+    ok("首页按钮「继续接单」+ 第 351 单", w2.document.querySelector("#start").textContent === "继续接单" && w2.document.querySelector("#home-next").textContent === "第 351 单", [w2.document.querySelector("#start").textContent, w2.document.querySelector("#home-next").textContent]);
+    f2.remove();
+
+    /* ===== pending 补播：存档改成 pending=2、seen=1，刷新必须补播一次然后清零 ===== */
+    const sv5 = N.getSave();
+    sv5.orders = 50; sv5.pendingUpgrade = 2; sv5.upgradeSeen = 1;
+    w.localStorage.setItem("nail_save_v1", JSON.stringify(sv5));
+    const f6 = await mkIframe(390, 844);
+    const w6 = f6.contentWindow, N6 = w6.__nail;
+    N6.setUpgradeInstant(true);
+    await waitFor(() => N6.getSave().pendingUpgrade === 0, 6000).catch(() => {});
+    ok("pending=2 刷新后补播一次", N6.getUpgradeCount() === 1, N6.getUpgradeCount());
+    ok("补播后 pending 清零 / seen=2", N6.getSave().pendingUpgrade === 0 && N6.getSave().upgradeSeen === 2, { p: N6.getSave().pendingUpgrade, s: N6.getSave().upgradeSeen });
+    f6.remove();
+
+    /* ===== 回归：精确色 / 错色 / 双击 / 提示 ===== */
+    w.localStorage.removeItem("nail_save_v1");
+    const f3 = await mkIframe(390, 844);
+    const w3 = f3.contentWindow;
+    const R = w3.__nail;
+    resetSave(R, 0);
+    w3.startOrder();
+    paintDesign(w3);
+    const pts1 = R.diagnose().reduce((a, g) => a + g.pts, 0);
+    const t1 = R.state.total;
+    w3.document.querySelector("#deliver").click();
+    w3.document.querySelector("#deliver").click();
+    R.deliver();
+    ok("回归：精确色 15/15", pts1 === 15, pts1);
+    ok("回归：双击交货只结算一次", R.state.total - t1 === 120 && R.state.level === 1, { delta: R.state.total - t1, level: R.state.level });
+
+    R.startOrder();
+    paintDesign(w3, true); // 全部涂成相邻色号，要求保持原样
+    const pts2 = R.diagnose().reduce((a, g) => a + g.pts, 0);
+    w3.document.querySelector("#deliver").click();
+    ok("回归：错色 10/15", pts2 === 10, pts2);
+    ok("回归：错色结算 ¥40 ★☆☆", /40/.test(w3.document.querySelector("#res-money").textContent) && /★☆☆/.test(w3.document.querySelector("#stars").textContent), [w3.document.querySelector("#res-money").textContent, w3.document.querySelector("#stars").textContent]);
+    ok("回归：对照写明涂成什么色", /颜色涂成/.test(w3.document.querySelector("#res-detail").textContent), w3.document.querySelector("#res-detail").textContent.slice(0, 60));
+
+    // 提示逐只 ✓✗
+    R.startOrder();
+    const d4 = R.state.order.design;
+    R.clearArt();
+    {
+      const n = R.NAILS[0], c = R.actx;
+      c.save(); c.translate(n.cx, n.cy); c.rotate(n.rot);
+      c.fillStyle = R.COLOR_MAP[d4[0].color].hex;
+      c.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+      c.restore();
+    }
+    w3.document.querySelector("#dock-hint").click();
+    const rows = Array.from(w3.document.querySelectorAll("#hint-rows .hint-row"));
+    const ys = w3.document.querySelectorAll("#hint-rows .hr.y").length;
+    const ns = w3.document.querySelectorAll("#hint-rows .hr.n").length;
+    const rowTxt = rows.map((r) => r.textContent.replace(/\s+/g, " ").trim());
+    const rowThumb = rowTxt.find((t) => t.includes("拇指")) || "";
+    const rowMid = rowTxt.find((t) => t.includes("中指")) || "";
+    ok("回归：提示面板 5 行 / 15 枚徽记", rows.length === 5 && ys + ns === 15, { rows: rows.length, marks: ys + ns });
+    ok("回归：拇指颜色 ✓ / 中指颜色 ✗", /颜色 · .+✓/.test(rowThumb) && /颜色 · .+✗/.test(rowMid), [rowThumb, rowMid]);
+    w3.document.querySelector("#sheet-done").click();
+
+    /* ===== 解锁过滤 ===== */
+    R.state.level = 0;
+    w3.startOrder();
+    const vis = (sel) => Array.from(w3.document.querySelectorAll(sel)).filter((el) => !el.classList.contains("hidden"));
+    ok("L1 接单装饰 4 形状 / 4 材质", vis("#shape-row .dsh").length === 4 && vis("#variant-row .sw").length === 4, { s: vis("#shape-row .dsh").length, v: vis("#variant-row .sw").length });
+    ok("L1 面板底部提示「还有 N 种装饰」", /还有 \d+ 种装饰/.test(w3.document.querySelector("#decor-lock-note").textContent), w3.document.querySelector("#decor-lock-note").textContent);
+    w3.startFree();
+    ok("随便涂全开 21 形状 / 11 材质", vis("#shape-row .dsh").length === 21 && vis("#variant-row .sw").length === 11, { s: vis("#shape-row .dsh").length, v: vis("#variant-row .sw").length });
+
+    /* ===== 封层不影响判定 ===== */
+    w3.startOrder();
+    paintDesign(w3);
+    const s1 = R.score();
+    w3.document.querySelector("#dock-brush").click();
+    w3.document.querySelector("#topcoat").click();
+    const s2 = R.score();
+    ok("封层开/关判定分相同", s1 === s2 && s1 === 15, [s1, s2]);
+    w3.document.querySelector("#sheet-done").click();
+
+    /* ===== 320 宽：顶栏高度 / 不压手部 ===== */
+    const f4 = await mkIframe(320, 568);
+    const w4 = f4.contentWindow;
+    const N4 = w4.__nail;
+    N4.state.level = 20;
+    w4.startOrder();
+    const rowH = w4.document.querySelector("#shop-row").getBoundingClientRect().height;
+    ok("顶栏第二行高度 ≤22px", rowH <= 22, Math.round(rowH * 10) / 10);
+    const handTop = w4.document.querySelector("#hand").getBoundingClientRect().top;
+    const cardBottom = w4.document.querySelector("#order-card").getBoundingClientRect().bottom;
+    ok("320：手部画布在订单卡下方（不重叠）", handTop >= cardBottom - 1, { handTop: Math.round(handTop), cardBottom: Math.round(cardBottom) });
+    const dockH = w4.document.querySelector("#dock").getBoundingClientRect().height;
+    ok("320：底部工具条 ≥44 高", dockH >= 44, Math.round(dockH * 10) / 10);
+
+    flush("· " + new Date().toLocaleTimeString());
+  } catch (e) {
+    out.push("ERROR " + (e && e.stack || e));
+    fail.push("exception");
+    flush("EXCEPTION");
+  }
+})();
+</script>
+</body>
+</html>

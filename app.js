@@ -122,6 +122,7 @@ const REP_SHAPE = { crystal: "crystal", pearl: "pearl", flower: "flower", gold: 
 const REP_VARIANT = { crystal: "white", pearl: "pearl", flower: "pearl", gold: "gold" };
 
 const BRUSHES = [
+  { id: "line",    name: "拉线笔", size: 4 },   // L3 解锁（§2）
   { id: "thin",    name: "细笔", size: 8 },
   { id: "mid",     name: "中笔", size: 16 },
   { id: "thick",   name: "粗笔", size: 27 },
@@ -143,6 +144,119 @@ const CUSTOMER_LINES = {
   Lily: "要 clean、要高级，不要一眼就很网红的。",
   阿紫: "别太规矩，留一点意外给我。",
 };
+
+/* ================= 店铺成长线（策划案 §1–§3） ================= */
+
+const SHOP_THRESHOLDS = [50, 150, 350]; // 累计单数达到即升到 2/3/4 级
+const SHOP_NAMES = ["美甲摊位", "路边美甲店铺", "商场美甲商铺", "指尖工作室"];
+const SHOP_SHORT = ["摊位", "店铺", "商铺", "工作室"];
+const SHOP_KICKER = ["NAIL STAND", "NAIL SHOP", "NAIL STUDIO", "ATELIER"];
+const SHOP_LEDE = [
+  "巷子最里头的美甲摊。她说一句想要的样子，你一笔一笔涂出来。",
+  "巷口有了自己的门面。熟客会绕路过来，说一句「老样子」。",
+  "商场三层的转角。灯亮着，有人专程来找你。",
+  "门口挂的是你自己的名字。",
+];
+/* 每级 0/1/2/3★ 收入 */
+const TIER_MONEY = [
+  [0, 40, 80, 120],
+  [0, 60, 120, 180],
+  [0, 100, 200, 300],
+  [0, 160, 320, 480],
+];
+/* 累计单数推导店铺等级：唯一真相是 orders，不单独存 level */
+function tierOf(n) {
+  return 1 + (n >= SHOP_THRESHOLDS[0] ? 1 : 0) + (n >= SHOP_THRESHOLDS[1] ? 1 : 0) + (n >= SHOP_THRESHOLDS[2] ? 1 : 0);
+}
+
+/* 门槛单：第 50/150/350 单固定客人 + 台词 */
+const LANDMARK = {
+  50:  { name: "陈姐", line: "你这手艺，早该有个门面了。" },
+  150: { name: "林太", line: "我女儿说，你该去商场里开一家。" },
+  350: { name: "安安", line: "我从你摆摊那会儿就来了。今天，随便你发挥。" },
+};
+
+/* 客人池按级叠加；原 CUSTOMERS 数组不动（教学脚本要用它取人） */
+const TIER_CUSTOMERS = [
+  CUSTOMERS.slice(),
+  CUSTOMERS.concat(["陈姐", "阿哲", "小鹿", "Momo"]),
+  CUSTOMERS.concat(["陈姐", "阿哲", "小鹿", "Momo", "苏苏", "Kiki", "林太", "阿May"]),
+  CUSTOMERS.concat(["陈姐", "阿哲", "小鹿", "Momo", "苏苏", "Kiki", "林太", "阿May", "顾小姐", "Yuki", "安安"]),
+];
+Object.assign(CUSTOMER_LINES, {
+  陈姐: "上回你给我配的那个颜色，我妹也想要一双一样的。",
+  阿哲: "下周面试，别太花，但我想让人记住。",
+  小鹿: "同学说我手好看，我想再夸张一点点。",
+  Momo: "店里今天出了新豆子，配个焦糖色吧。",
+  苏苏: "等下要开会，我只有二十分钟。",
+  Kiki: "要上镜的，灯打在手上不能显脏。",
+  林太: "带我女儿来的，她要和我的配一对。",
+  阿May: "同事都说我上次那双手好看，这次要更厉害一点。",
+  顾小姐: "拍封面用的，我要一双能放在白背景里的手。",
+  Yuki: "下周结婚。你看着做，我信你。",
+  安安: "今天想看看你最近的手法。",
+});
+/* 每日限定的客人与台词池（§7.1） */
+const DAILY_NAMES = ["立夏", "薄荷", "阿柔", "迟迟", "小乔", "晚晚", "星野", "南乔", "木木", "十七", "白露", "阿栗", "晶晶", "圆圆妈"];
+const DAILY_LINES = [
+  "今天路过，看见你灯还亮着。",
+  "刷到别人发的图，顺路就来了。",
+  "加完班走到这儿，就你这家还开着。",
+  "朋友说这条巷子里有双巧手，我找到了。",
+  "下雨天，想给自己换个心情。",
+  "明天要见一个很久没见的人。",
+  "路过三次了，今天终于走进来。",
+  "我不赶时间，你可以慢一点。",
+  "生日快到了，先给自己准备一份。",
+  "刚搬来附近，以后会常来。",
+  "听说了你的手艺，特意绕过来的。",
+  "今天想换一个和平时不一样的。",
+  "手有点粗糙，想请你帮我好好打理。",
+  "没什么理由，就是想把手指变得好看。",
+];
+
+/* 装饰解锁：接单模式按级过滤；「随便涂」全开（§2） */
+const SHAPE_UNLOCK = {
+  1: ["crystal", "pearl", "flower", "star"],
+  2: ["dot", "moon", "drop", "shell", "heart", "bow"],
+  3: ["diamond", "square", "triangle", "ring", "snow", "clover", "leaf", "spark"],
+  4: ["crown", "note", "cross"],
+};
+const VARIANT_UNLOCK = {
+  1: ["white", "pearl", "pink", "coral"],
+  2: ["red", "gold", "rosegold"],
+  3: ["blue", "mint", "purple", "black"],
+  4: [],
+};
+function unlockedIds(table, tier) {
+  const out = [];
+  for (let t = 1; t <= Math.min(4, tier); t++) out.push.apply(out, table[t] || []);
+  return out;
+}
+
+/* 难度档位（§3.1）。from 是「从第几单开始」，含 */
+const TIERS = [
+  { from: 11,  colors: 2, finishes: 1, decorNails: 1, fams: 1, near: 0.0, cap: 2 },
+  { from: 21,  colors: 2, finishes: 1, decorNails: 1, fams: 1, near: 0.0, cap: 2 },
+  { from: 31,  colors: 2, finishes: 2, decorNails: 2, fams: 1, near: 0.0, cap: 3 },
+  { from: 41,  colors: 2, finishes: 2, decorNails: 2, fams: 2, near: 0.1, cap: 3 },
+  { from: 51,  colors: 2, finishes: 2, decorNails: 2, fams: 2, near: 0.1, cap: 3 },
+  { from: 61,  colors: 2, finishes: 2, decorNails: 3, fams: 2, near: 0.1, cap: 3 },
+  { from: 81,  colors: 3, finishes: 2, decorNails: 3, fams: 2, near: 0.2, cap: 4 },
+  { from: 101, colors: 3, finishes: 2, decorNails: 3, fams: 2, near: 0.4, cap: 4 },
+  { from: 121, colors: 3, finishes: 3, decorNails: 3, fams: 2, near: 0.4, cap: 4 },
+  { from: 141, colors: 3, finishes: 3, decorNails: 3, fams: 3, near: 0.4, cap: 4 },
+  { from: 151, colors: 3, finishes: 3, decorNails: 3, fams: 3, near: 0.4, cap: 4 },
+  { from: 201, colors: 3, finishes: 3, decorNails: 4, fams: 3, near: 0.6, cap: 4 },
+  { from: 251, colors: 3, finishes: 3, decorNails: 4, fams: 3, near: 0.6, cap: 4 },
+  { from: 301, colors: 3, finishes: 3, decorNails: 4, fams: 3, near: 0.8, cap: 4 },
+  { from: 351, colors: 3, finishes: 3, decorNails: 4, fams: 3, near: 0.8, cap: 4 },
+];
+function tierAt(orderNo) {
+  let t = TIERS[0];
+  for (let i = 0; i < TIERS.length; i++) if (orderNo >= TIERS[i].from) t = TIERS[i];
+  return t;
+}
 
 /* ================= 画布常量 ================= */
 
@@ -374,6 +488,7 @@ resetStats();
 const brush = { color: "nude4", size: BRUSH_MAP.mid.size, mode: "solid" };
 let decorShape = null;
 let decorVariant = "white";
+let topcoat = false; // 封层：只叠在显示层，绝不进 actx 判定层（§2）
 
 /* 把 ART + 装饰 + 光泽合成，再按甲床蒙版裁切 */
 function composeArt() {
@@ -420,6 +535,26 @@ function drawPaintedHand(canvas, width) {
   }
   composeArt();
   ctx.drawImage(COMPOSE, 0, 0);
+  if (topcoat) drawTopcoat(ctx);
+}
+
+/* 封层高光：画在可见画布的甲面形状里，actx / COMPOSE 都不碰 */
+function drawTopcoat(ctx) {
+  NAILS.forEach((n) => {
+    ctx.save();
+    ctx.translate(n.cx, n.cy);
+    ctx.rotate(n.rot);
+    nailPath(ctx, 0, 0, n.w, n.h);
+    ctx.clip();
+    ctx.fillStyle = "rgba(255,255,255,.08)";
+    ctx.fillRect(-n.w / 2, -n.h / 2, n.w, n.h);
+    const g = ctx.createLinearGradient(0, -n.h / 2, 0, -n.h / 2 + n.h * 0.3);
+    g.addColorStop(0, "rgba(255,255,255,.20)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(-n.w / 2, -n.h / 2, n.w, n.h * 0.3);
+    ctx.restore();
+  });
 }
 
 /* 参考图（封面 / 订单条 / 结算对照）用同一套画法 */
@@ -1279,6 +1414,66 @@ const state = {
   free: false,
 };
 
+/* ================= 存档（§5） ================= */
+/* orders 是唯一真相；店铺等级每次由 orders 推导，不单独存。 */
+const SAVE_KEY = "nail_save_v1";
+function freshSave() {
+  return {
+    v: 1,
+    orders: 0,          // 累计完成单数
+    wallet: 0,          // 累计营业额
+    pendingUpgrade: 0,  // 0 或待播动画的目标等级（2/3/4）
+    upgradeSeen: 1,     // 已看过的最高等级
+    regular: {},        // 常客次数 { "小雨": 3 }
+    lastDaily: "",      // "2026-12-07"
+    lastOrders: [],     // 最近 5 单 [{name, base}]
+    props: [],          // 已解锁小物 id（P1 数据位）
+    perfect: 0,         // 完美单数（P2 数据位）
+    decor: [],          // 已买布置（P2 数据位）
+    updated: 0,
+  };
+}
+let save = freshSave();
+let shopTier = 1;
+
+function todayStr() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function daySeed(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || todayStr());
+  if (!m) return 0;
+  return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+}
+
+function loadSave() {
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch (e) {}
+  let s = null;
+  try { s = raw ? JSON.parse(raw) : null; } catch (e) {}
+  save = freshSave();
+  if (s && typeof s === "object") Object.keys(save).forEach((k) => { if (s[k] !== undefined) save[k] = s[k]; });
+  save.orders = Math.max(0, save.orders | 0);
+  save.wallet = Math.max(0, save.wallet | 0);
+  save.upgradeSeen = Math.max(1, Math.min(4, save.upgradeSeen | 0));
+  save.pendingUpgrade = Math.max(0, Math.min(4, save.pendingUpgrade | 0));
+  if (!Array.isArray(save.lastOrders)) save.lastOrders = [];
+  if (!Array.isArray(save.props)) save.props = [];
+  if (!Array.isArray(save.decor)) save.decor = [];
+  state.level = save.orders;
+  state.total = save.wallet;
+  shopTier = tierOf(save.orders);
+}
+/* 交货即写盘；隐私模式下 localStorage 抛错也不阻断游戏 */
+function writeSave() {
+  if (!save) return;
+  save.orders = state.level;
+  save.wallet = state.total;
+  save.updated = Date.now();
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+}
+
 /* 封面上那只手：先做好一套样板甲，比空白好看 */
 function coverDesign() {
   return [
@@ -2109,11 +2304,11 @@ function pickOther(list, exclude) {
 /* 订单颜色池：排除特殊色、「雪/雾」阶（lv0）、明度 <0.30 太深的色；
    裸色系第 5 单（level 4）起才进池，且不要和肤色明度差 <0.18 的浅裸色 */
 const SKIN_L = rgb2hsl(248, 216, 196).l;
-function orderPool(level) {
-  const cap = Math.min(4, 1 + Math.floor(level / 2));
+function orderPool(level, cap) {
+  const c0 = cap || Math.min(4, 1 + Math.floor(level / 2));
   return COLORS.filter((c) => {
     if (c.fam === "special" || c.lv < 0) return false;
-    if (c.lv === 0 || c.lv > cap) return false;
+    if (c.lv === 0 || c.lv > c0) return false;
     const { r, g, b } = hexToRgb(c.hex);
     const L = rgb2hsl(r, g, b).l;
     if (L < 0.30) return false;
@@ -2238,40 +2433,128 @@ const ORDER_SCRIPTS = [
   },
 ];
 
-/* 第 11 单起：沿用原来的随机逻辑，只换成新颜色池 */
+/* 第 11 单起：按 §3.1 的难度档位生成订单 */
+function pickAccent(pool, base, nearP, excludeIds) {
+  const excl = {};
+  excl[base.id] = 1;
+  (excludeIds || []).forEach((id) => (excl[id] = 1));
+  const others = pool.filter((c) => !excl[c.id]);
+  if (!others.length) return base;
+  if (nearP > 0 && Math.random() < nearP) {
+    const near = others.filter((c) => c.fam === base.fam && Math.abs(c.lv - base.lv) <= 1);
+    if (near.length) return pick(near);
+  }
+  const bh = rgb2hsl(...Object.values(hexToRgb(base.hex)));
+  const distinct = others.filter((c) => {
+    const h = rgb2hsl(...Object.values(hexToRgb(c.hex)));
+    return hueGap(h.h, bh.h) > 22 || Math.abs(h.l - bh.l) > 0.14;
+  });
+  return pick(distinct.length ? distinct : others);
+}
+
+function pickCustomer(orderNo) {
+  const tier = tierOf(orderNo);
+  return pick(TIER_CUSTOMERS[tier - 1]);
+}
+
+/* 文案护栏：订单描述最多 4 组、不超过 72 个汉字。
+   超了就从最后一只甲开始，把它并到相邻甲的配置上。 */
+function normalizeDesign(design) {
+  const key = (d) => d.color + "|" + d.finish + "|" + d.decor;
+  let guard = 0;
+  while (guard++ < 12) {
+    const seen = {};
+    design.forEach((d) => (seen[key(d)] = 1));
+    if (Object.keys(seen).length <= 4 && describe(design).length <= 72) break;
+    let changed = false;
+    for (let i = 4; i >= 0 && !changed; i--) {
+      const cnt = design.filter((x) => key(x) === key(design[i])).length;
+      if (cnt > 1) continue;
+      const nb = [i - 1, i + 1].map((j) => ((j % 5) + 5) % 5).find((j) => j !== i);
+      if (design[i].color !== design[nb].color) design[i].color = design[nb].color;
+      else if (design[i].finish !== design[nb].finish) design[i].finish = design[nb].finish;
+      else design[i].decor = "none";
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  return design;
+}
+
 function randomOrder(level) {
-  const pool = orderPool(level);
+  const orderNo = level + 1;
+  const t = tierAt(orderNo);
+  const pool = orderPool(level, t.cap);
   const base = pick(pool);
   const design = Array.from({ length: 5 }, () => cell(base.id, "solid"));
 
-  const fpool = ["solid"];
-  if (level >= 1) fpool.push("french", "ombre");
+  // 第二、三支色：无名指、食指（两只换色甲不相邻，不会被看成一块渐变）
+  if (t.colors >= 2) design[3].color = pickAccent(pool, base, t.near).id;
+  if (t.colors >= 3) design[1].color = pickAccent(pool, base, t.near * 0.6, [design[3].color]).id;
+
+  // 样式：主样式给拇/中/小，第二样式给食/无名，第三种再拆小指
+  const fpool = ["solid", "french", "ombre"];
   if (level >= 3) fpool.push("glitter");
-  const finish = pick(fpool);
-  design.forEach((d) => (d.finish = finish));
+  const f1 = pick(fpool);
+  const f2 = t.finishes >= 2 ? pick(fpool.filter((f) => f !== f1)) : f1;
+  const f3 = t.finishes >= 3 ? pick(fpool.filter((f) => f !== f1 && f !== f2)) : f1;
+  [0, 2, 4].forEach((i) => (design[i].finish = f1));
+  [1, 3].forEach((i) => (design[i].finish = f2));
+  if (t.finishes >= 3) design[4].finish = f3;
 
-  if (level >= 2 && pool.length > 1) {
-    const bh = rgb2hsl(...Object.values(hexToRgb(base.hex)));
-    const others = pool.filter((c) => c.id !== base.id);
-    const distinct = others.filter((c) => {
-      const h = rgb2hsl(...Object.values(hexToRgb(c.hex)));
-      return hueGap(h.h, bh.h) > 22 || Math.abs(h.l - bh.l) > 0.14;
-    });
-    const accent = pick(distinct.length ? distinct : others);
-    design[3].color = accent.id;
+  // 装饰：无名指 → 拇指 → 食指 → 小指，种类数按档位
+  const famsAll = ["crystal", "pearl", "flower", "gold"];
+  const useFams = [];
+  while (useFams.length < t.fams && useFams.length < famsAll.length) {
+    const f = pick(famsAll.filter((x) => !useFams.includes(x)));
+    if (f) useFams.push(f); else break;
   }
+  [3, 0, 1, 4].slice(0, t.decorNails).forEach((i, k) => { design[i].decor = useFams[k % useFams.length]; });
 
-  const decPool = ["crystal", "pearl", "flower", "gold"];
-  if (level >= 4) design[3].decor = pick(decPool);
-  if (level >= 6) design[0].decor = pick(decPool);
+  normalizeDesign(design);
+  return { name: pickCustomer(orderNo), design };
+}
 
-  return { name: CUSTOMERS[level % CUSTOMERS.length], design };
+/* 每日限定：当天第一单，复杂度 +1、可用特殊色、台词按日期种子取（§7.1） */
+function makeDaily(orderNo) {
+  const seed = daySeed(todayStr());
+  const o = randomOrder(orderNo - 1);
+  o.kind = "daily";
+  const targets = [0, 1, 2, 4];
+  if (o.design.filter((d) => d.decor !== "none").length < 4) {
+    const tgt = targets.find((i) => o.design[i].decor === "none");
+    if (tgt !== undefined) o.design[tgt].decor = pick(["crystal", "pearl", "flower", "gold"]);
+  }
+  if (seed % 2 === 0) o.design[4].color = pick(SPECIALS).id; // 特殊色只在限定单出现
+  o.name = DAILY_NAMES[seed % DAILY_NAMES.length];
+  o.line = DAILY_LINES[seed % DAILY_LINES.length];
+  normalizeDesign(o.design);
+  return o;
 }
 
 function makeOrder(level) {
-  const o = level < ORDER_SCRIPTS.length ? ORDER_SCRIPTS[level]() : randomOrder(level);
+  const orderNo = level + 1;
+  let o;
+  if (level < ORDER_SCRIPTS.length) o = ORDER_SCRIPTS[level]();
+  else if (orderNo > 10 && save.lastDaily !== todayStr()) o = makeDaily(orderNo);
+  else o = randomOrder(level);
+
+  // 常客回头：每第 5 单，5 单前那位（§7.2）
+  if (o.kind !== "daily" && orderNo >= 15 && orderNo % 5 === 0 && save.lastOrders.length >= 5) {
+    const prev = save.lastOrders[4];
+    if (prev && prev.name) {
+      o.kind = "regular";
+      o.name = prev.name;
+      o.line = prev.base ? "上次那个" + prev.base + "，我朋友看了也想要。" : "上次那个，我朋友看了也想要。";
+    }
+  }
+
+  // 门槛单最优先：固定客人 + 固定台词
+  const lm = LANDMARK[orderNo];
+  if (lm) { o.name = lm.name; o.line = lm.line; o.kind = "landmark"; }
+
   o.text = describe(o.design);
-  o.line = CUSTOMER_LINES[o.name] || "";
+  if (!o.line) o.line = CUSTOMER_LINES[o.name] || "";
   return o;
 }
 
@@ -2330,6 +2613,58 @@ function describe(design) {
 
 /* ================= 流程 ================= */
 
+function fmtMoney(n) { return Number(n || 0).toLocaleString("en-US"); }
+
+/* 顶栏第二行：等级胶囊 + 升级进度 + 还差几单（§8.1，高度 ≤22px） */
+function paintTopBar() {
+  const orders = state.level;
+  const tier = tierOf(orders);
+  shopTier = tier;
+  const pill = $("#tier-pill"), gap = $("#shop-gap"), prog = $("#shop-prog"), fill = $("#shop-fill");
+  if (!pill) return;
+  pill.textContent = SHOP_SHORT[tier - 1];
+  document.body.dataset.shop = String(tier);
+  if (tier >= 4) {
+    const stars = Math.min(5, Math.max(1, Math.floor((orders - SHOP_THRESHOLDS[2]) / 50)));
+    gap.textContent = "共 " + fmtMoney(orders) + " 单 · 口碑 " + "★".repeat(stars);
+    prog.classList.add("hidden");
+  } else {
+    const start = tier === 1 ? 0 : SHOP_THRESHOLDS[tier - 2];
+    const end = SHOP_THRESHOLDS[tier - 1];
+    const p = Math.max(0, Math.min(1, (orders - start) / (end - start)));
+    prog.classList.remove("hidden");
+    if (fill) fill.style.width = (p * 100).toFixed(1) + "%";
+    const left = end - orders;
+    gap.textContent = left === 1 ? "还差 1 单，门面看好了" : "还差 " + left + " 单";
+  }
+}
+
+/* 接单模式按等级过滤装饰；「随便涂」全开（§2） */
+function applyDecorUnlocks() {
+  const tier = tierOf(state.level);
+  const free = state.free;
+  const shp = free ? null : unlockedIds(SHAPE_UNLOCK, tier);
+  const vrt = free ? null : unlockedIds(VARIANT_UNLOCK, tier);
+  $$("#shape-row .dsh").forEach((el) => {
+    el.classList.toggle("hidden", !!shp && shp.indexOf(el.dataset.id) < 0);
+  });
+  $$("#variant-row .sw").forEach((el) => {
+    el.classList.toggle("hidden", !!vrt && vrt.indexOf(el.dataset.id) < 0);
+  });
+  if (shp && decorShape && shp.indexOf(decorShape) < 0) decorShape = null;
+  if (vrt && vrt.indexOf(decorVariant) < 0) decorVariant = vrt[0] || "white";
+  const note = $("#decor-lock-note");
+  if (note) {
+    const n = !free && tier < 4 ? (SHAPE_UNLOCK[tier + 1] || []).length + (VARIANT_UNLOCK[tier + 1] || []).length : 0;
+    note.textContent = n ? "还有 " + n + " 种装饰，等店面升级后解锁" : "";
+  }
+  // 封层（L2）/ 拉线笔（L3）按等级出现
+  const tc = $("#topcoat");
+  if (tc) tc.classList.toggle("hidden", tier < 2 || free);
+  const lb = document.querySelector('#brush-row .chip[data-id="line"]');
+  if (lb) lb.classList.toggle("hidden", tier < 3);
+}
+
 function startOrder() {
   state.free = false;
   deliverLock = false;
@@ -2347,11 +2682,19 @@ function startOrder() {
   $("#free-banner").classList.add("hidden");
   $("#deliver").classList.remove("hidden");
   $("#save").classList.add("hidden");
-  $("#progress").textContent = `第 ${state.level + 1} 单`;
-  $("#money").textContent = `¥${state.total}`;
+  $("#progress").textContent = "第 " + (state.level + 1) + " 单";
+  $("#money").textContent = "¥" + fmtMoney(state.total);
+  paintTopBar();
+  applyDecorUnlocks();
 
   const name = state.order.name || CUSTOMERS[state.level % CUSTOMERS.length];
   $("#cust-name").textContent = name;
+  const tag = $("#cust-tag");
+  if (tag) {
+    const kind = state.order.kind;
+    tag.textContent = kind === "daily" ? "今日限定" : kind === "regular" ? "回头客" : "";
+    tag.classList.toggle("hidden", !(kind === "daily" || kind === "regular"));
+  }
   $("#cust-line").textContent = state.order.line || "";
   $("#order-text").textContent = state.order.text;
   drawAvatar($("#avatar"), name);
@@ -2381,7 +2724,9 @@ function startFree() {
   $("#deliver").classList.add("hidden");
   $("#save").classList.remove("hidden");
   $("#progress").textContent = "自由设计";
-  $("#money").textContent = `¥${state.total}`;
+  $("#money").textContent = "¥" + fmtMoney(state.total);
+  paintTopBar();
+  applyDecorUnlocks();
   show("play");
   renderHand();
   ensureHandVisible();
@@ -2568,7 +2913,14 @@ function deliver() {
   const diag = diagnose();
   const pts = diag.reduce((a, g) => a + g.pts, 0);
   const stars = pts >= 15 ? 3 : pts >= 11 ? 2 : pts >= 6 ? 1 : 0;
-  const money = [0, 40, 80, 120][stars];
+  const orderNo = state.level + 1;
+  const tierBefore = tierOf(state.level); // 这一单按其接单时的店铺等级结算，交完这单才升级
+  const kind = state.order.kind || "normal";
+
+  let money = TIER_MONEY[tierBefore - 1][stars];
+  let bonusTag = "";
+  if (kind === "daily") { money *= 2; bonusTag = "今日限定 +100%"; }
+  else if (kind === "regular") { money = Math.round((money * 1.2) / 10) * 10; bonusTag = "回头客 +20%"; }
   state.total += money;
 
   const note = {
@@ -2580,10 +2932,14 @@ function deliver() {
 
   if (guideStep() === 2 && state.level === 0) setGuideStep(3);
 
-  $("#res-kicker").textContent = `第 ${state.level + 1} 单 · ${pts}/15 分`;
   $("#stars").textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
-  $("#res-money").textContent = `收入 ¥${money}`;
+  $("#res-money").textContent = "收入 ¥" + fmtMoney(money);
   $("#res-note").textContent = note;
+  const tagEl = $("#res-tag");
+  if (tagEl) {
+    tagEl.textContent = bonusTag;
+    tagEl.classList.toggle("hidden", !bonusTag);
+  }
 
   // 逐只指甲说清楚差在哪（一样的合并成一条），方便对照着看
   const groups = new Map();
@@ -2607,14 +2963,480 @@ function deliver() {
   });
   $("#res-detail").textContent = misses.length ? "对照一下：" + misses.join("　") : "";
 
-  $("#next").textContent = "下一位客人";
+  // 累计单数 +1，订单索引同步；存档以 orders 为唯一真相
   state.level += 1;
-  try { localStorage.setItem("nail_best", JSON.stringify({ total: state.total, level: state.level })); } catch (e) {}
+  const newTier = tierOf(state.level);
+  if (newTier > save.upgradeSeen) save.pendingUpgrade = newTier;
+
+  const baseName = (COLOR_MAP[state.order.design[0].color] || {}).name || "";
+  save.lastOrders.unshift({ name: state.order.name, base: baseName });
+  save.lastOrders.length = 5;
+  if (kind === "daily") save.lastDaily = todayStr();
+  save.regular[state.order.name] = (save.regular[state.order.name] || 0) + 1;
+  writeSave();
+
+  const upgrading = save.pendingUpgrade && save.pendingUpgrade > save.upgradeSeen;
+  if (state.order.kind === "landmark" || upgrading) {
+    const where = tierBefore === 1 ? "摊上" : tierBefore === 2 ? "店里" : "商场里";
+    $("#res-kicker").textContent = `第 ${orderNo} 单 · 最后一位${where}的客人`;
+    $("#next").textContent = "开门";
+  } else {
+    $("#res-kicker").textContent = `第 ${orderNo} 单 · ${pts}/15 分`;
+    $("#next").textContent = "下一位客人";
+  }
   show("result");
 
   const rw = resHandWidth();
   drawPaintedHand($("#res-yours"), rw);
   drawHand($("#res-target"), state.order.design, { width: rw });
+}
+
+/* ================= 升级动画（§4） ================= */
+/* 4.5 秒，Canvas 布景 + DOM 标题卡；静态层全部预渲染到离屏画布，
+   每帧只做位移 / 缩放 / 透明度，不用 shadowBlur。 */
+
+const UP_MS = 4500, UP_SKIP_AT = 800, UP_SKIP_TO = 3100;
+const UP_INFO = {
+  2: { old: 1, name: "路边美甲店铺", sub: "从今天起，不用再收摊了。", main: "#b9764f", bg: "#f7f1ea" },
+  3: { old: 2, name: "商场美甲商铺", sub: "有人专程来商场找你做手。", main: "#8f7bb5", bg: "#f4f2f6" },
+  4: { old: 3, name: "指尖工作室", sub: "门口挂的是你自己的名字。", main: "#b08a4f", bg: "#f6f2ec" },
+};
+let upInstant = false;   // 自动化模拟用：true 时直接记为已播
+let upAnim = null;
+let upCount = 0;
+
+function upRR(ctx, x, y, w, h, r) {
+  const q = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + q, y);
+  ctx.lineTo(x + w - q, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + q);
+  ctx.lineTo(x + w, y + h - q);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - q, y + h);
+  ctx.lineTo(x + q, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - q);
+  ctx.lineTo(x, y + q);
+  ctx.quadraticCurveTo(x, y, x + q, y);
+  ctx.closePath();
+}
+function upEaseInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+function upEaseOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function upEaseOutBack(t) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+function upDoorRect() { return { x: 138, y: 198, w: 56, h: 102 }; }
+
+function upPal(tier) {
+  return {
+    1: { bg: "#f7f1ea", wall: "#efe3d2", wallLine: "#e2d2bc", wood: "#a9805c", glass: "#e2ebef", accent: "#b9764f", text: "#6b4f36" },
+    2: { bg: "#f7f1ea", wall: "#c98b6e", wallLine: "#b9785c", wood: "#8a5a3b", glass: "#eaf0f1", accent: "#b9764f", text: "#f7edda" },
+    3: { bg: "#f4f2f6", wall: "#ded9e6", wallLine: "#cfc8db", wood: "#8f7bb5", glass: "#e7eaf3", accent: "#8f7bb5", text: "#f3eefc" },
+    4: { bg: "#f6f2ec", wall: "#efe6d6", wallLine: "#e0d3bd", wood: "#9a6b45", glass: "#e9eef0", accent: "#b08a4f", text: "#fbf2dc" },
+  }[tier];
+}
+
+function upAwning(ctx, tier, frac) {
+  const full = 208, cx = 160;
+  const w = full * Math.max(0.2, Math.min(1.12, frac));
+  const x = cx - w / 2, y = 108, stripes = 4;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 ? "#f4e6d4" : upPal(tier).accent;
+    ctx.fillRect(x + (w / stripes) * i, y, w / stripes + 0.6, 22);
+  }
+  ctx.fillStyle = "rgba(60,40,30,.12)";
+  ctx.fillRect(x, y + 22, w, 3);
+}
+
+/* 场景：不含招牌 / 门扇 / 新遮阳棚（这些按时间轴单独画） */
+function upShop(ctx, tier, opts) {
+  const o = Object.assign({ sign: true, door: true, awning: true }, opts || {});
+  const p = upPal(tier);
+  ctx.fillStyle = p.bg;
+  ctx.fillRect(0, 0, 320, 360);
+
+  if (tier === 1) {
+    ctx.fillStyle = p.wood;
+    ctx.fillRect(58, 252, 204, 10);
+    ctx.fillRect(70, 262, 8, 38);
+    ctx.fillRect(242, 262, 8, 38);
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    ctx.fillRect(64, 254, 192, 4);
+    ctx.fillStyle = "#d8c4a6";
+    upRR(ctx, 96, 186, 128, 52, 4); ctx.fill();
+    ctx.strokeStyle = "#bfa887"; ctx.lineWidth = 2;
+    upRR(ctx, 96, 186, 128, 52, 4); ctx.stroke();
+    ctx.fillStyle = "#6b4f36";
+    ctx.font = '600 26px "Songti SC","Noto Serif SC",serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("美", 140, 212);
+    ctx.fillText("甲", 180, 212);
+    ctx.fillStyle = "#c9bfb2";
+    ctx.fillRect(24, 268, 40, 8);
+    ctx.fillRect(28, 276, 6, 24);
+    ctx.fillRect(54, 276, 6, 24);
+    ctx.strokeStyle = "#8a7a68"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(252, 300); ctx.lineTo(252, 238);
+    ctx.quadraticCurveTo(252, 222, 236, 222); ctx.stroke();
+    ctx.fillStyle = "#f2d8a8";
+    ctx.beginPath(); ctx.arc(230, 222, 10, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(230, 222, 2, 230, 222, 62);
+    g.addColorStop(0, "rgba(255,226,168,.32)");
+    g.addColorStop(1, "rgba(255,226,168,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(230, 222, 62, 0, Math.PI * 2); ctx.fill();
+    if (o.awning) upAwning(ctx, 1, 1);
+    return;
+  }
+
+  // 地面
+  ctx.fillStyle = tier === 3 ? "#e7e3ee" : tier === 4 ? "#efe8db" : "#efe4d6";
+  ctx.fillRect(0, 300, 320, 60);
+  ctx.strokeStyle = "rgba(90,70,60,.14)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, 300.5); ctx.lineTo(320, 300.5); ctx.stroke();
+
+  if (tier === 3) {
+    // 商场走廊：左右各一家降饱和店面
+    ctx.fillStyle = "#d3cedd"; ctx.fillRect(0, 140, 54, 160);
+    ctx.fillStyle = "#cfd4cf"; ctx.fillRect(266, 140, 54, 160);
+    ctx.fillStyle = "rgba(120,110,130,.35)";
+    ctx.fillRect(10, 168, 34, 10); ctx.fillRect(276, 168, 34, 10);
+    ctx.fillStyle = "#c9c4d4"; ctx.fillRect(18, 190, 22, 110); ctx.fillRect(280, 190, 22, 110);
+  }
+
+  // 墙体
+  ctx.fillStyle = p.wall;
+  upRR(ctx, 56, 116, 208, 184, 5); ctx.fill();
+  if (tier === 2) {
+    ctx.strokeStyle = p.wallLine; ctx.lineWidth = 1;
+    for (let y = 130; y < 298; y += 14) {
+      ctx.beginPath(); ctx.moveTo(56, y); ctx.lineTo(264, y); ctx.stroke();
+    }
+  }
+  if (tier === 4) {
+    // 双层玻璃
+    ctx.fillStyle = p.glass;
+    upRR(ctx, 66, 132, 188, 166, 4); ctx.fill();
+    ctx.strokeStyle = "#c8b78f"; ctx.lineWidth = 2;
+    ctx.strokeRect(66, 132, 188, 166);
+    ctx.beginPath(); ctx.moveTo(160, 132); ctx.lineTo(160, 298); ctx.stroke();
+    ctx.fillStyle = "rgba(255,214,150,.16)";
+    upRR(ctx, 68, 134, 90, 162, 3); ctx.fill();
+    upRR(ctx, 162, 134, 90, 162, 3); ctx.fill();
+    // 两盆高绿植
+    [30, 286].forEach((bx) => {
+      ctx.fillStyle = "#8a6a4a";
+      ctx.fillRect(bx - 10, 268, 20, 30);
+      ctx.fillStyle = "#7f9e74";
+      for (let k = 0; k < 5; k++) {
+        ctx.beginPath();
+        ctx.ellipse(bx + (k - 2) * 5, 252 - (k % 2) * 12, 7, 16, (k - 2) * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  // 橱窗（店铺 / 商铺）
+  if (tier !== 4) {
+    ctx.fillStyle = p.glass;
+    upRR(ctx, 74, 196, 50, 62, 4); ctx.fill();
+    ctx.strokeStyle = p.wood; ctx.lineWidth = 4;
+    upRR(ctx, 74, 196, 50, 62, 4); ctx.stroke();
+    ctx.fillStyle = "rgba(255,214,150,.30)";
+    upRR(ctx, 76, 198, 46, 58, 3); ctx.fill();
+  }
+
+  // 门洞 + 门内暖光
+  const d = upDoorRect();
+  ctx.fillStyle = "#2b211b";
+  upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.fill();
+  const dg = ctx.createLinearGradient(0, d.y + d.h, 0, d.y);
+  dg.addColorStop(0, "rgba(255,206,140,0)");
+  dg.addColorStop(1, "rgba(255,206,140,.55)");
+  ctx.fillStyle = dg;
+  upRR(ctx, d.x + 2, d.y + 3, d.w - 4, d.h - 5, 3); ctx.fill();
+  ctx.strokeStyle = p.wood; ctx.lineWidth = 4;
+  upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.stroke();
+
+  if (o.door) {
+    ctx.save();
+    ctx.beginPath(); upRR(ctx, d.x, d.y, d.w, d.h, 3); ctx.clip();
+    ctx.fillStyle = tier === 3 ? "rgba(220,230,245,.55)" : "rgba(150,105,70,.75)";
+    ctx.fillRect(d.x, d.y, d.w, d.h);
+    ctx.fillStyle = "rgba(255,255,255,.22)";
+    ctx.fillRect(d.x + 6, d.y + 8, d.w - 12, d.h - 30);
+    ctx.restore();
+    ctx.fillStyle = "#d9c9a5";
+    ctx.beginPath(); ctx.arc(d.x + d.w - 9, d.y + d.h * 0.55, 2.4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  if (o.awning && tier === 2) upAwning(ctx, 2, 1);
+  if (o.sign) upSign(ctx, tier, Array.from(upSignText(tier)).length, 0);
+}
+
+function upSignText(tier) {
+  return tier === 2 ? "指尖小铺" : tier === 3 ? "指尖小铺·商场店" : "指尖工作室";
+}
+/* 招牌板 + 逐字出现；glow 0–1 控制光晕 */
+function upSign(ctx, tier, shown, glow) {
+  if (tier === 2) {
+    ctx.fillStyle = "#5c4433";
+    upRR(ctx, 98, 122, 124, 32, 6); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.10)"; ctx.lineWidth = 1;
+    upRR(ctx, 100, 124, 120, 28, 5); ctx.stroke();
+  } else if (tier === 3) {
+    ctx.fillStyle = "#3d3452";
+    upRR(ctx, 82, 120, 156, 32, 6); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.08)";
+    upRR(ctx, 86, 124, 148, 24, 4); ctx.fill();
+  } else {
+    ctx.fillStyle = "#a98447";
+    upRR(ctx, 92, 196, 136, 28, 4); ctx.fill();
+    ctx.strokeStyle = "rgba(255,240,200,.5)"; ctx.lineWidth = 1;
+    upRR(ctx, 94, 198, 132, 24, 3); ctx.stroke();
+  }
+  if (glow > 0) {
+    const cx = 160, cy = tier === 4 ? 210 : 138;
+    const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, 140);
+    g.addColorStop(0, "rgba(255,226,170," + (0.35 * glow).toFixed(3) + ")");
+    g.addColorStop(1, "rgba(255,226,170,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, 140, 0, Math.PI * 2); ctx.fill();
+  }
+  const text = upSignText(tier);
+  const chars = Array.from(text);
+  const n = Math.max(0, Math.min(chars.length, shown));
+  ctx.fillStyle = upPal(tier).text;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const fs = tier === 2 ? 20 : tier === 3 ? 14 : 14;
+  ctx.font = '600 ' + fs + 'px "Songti SC","Noto Serif SC",serif';
+  const total = chars.length;
+  const step = Math.min(26, 120 / Math.max(1, total));
+  const startX = 160 - ((total - 1) * step) / 2;
+  const y = tier === 4 ? 210 : (tier === 3 ? 136 : 138);
+  for (let i = 0; i < n; i++) ctx.fillText(chars[i], startX + i * step, y);
+}
+
+function upLayer(tier, opts) {
+  const c = document.createElement("canvas");
+  c.width = 320; c.height = 360;
+  upShop(c.getContext("2d"), tier, opts);
+  return c;
+}
+
+function upSilhouette(ctx, x, h) {
+  const y = 300;
+  ctx.fillStyle = "rgba(90,70,60,.35)";
+  ctx.beginPath(); ctx.arc(x, y - h + h * 0.16, h * 0.17, 0, Math.PI * 2); ctx.fill();
+  upRR(ctx, x - h * 0.16, y - h * 0.82, h * 0.32, h * 0.82, h * 0.16);
+  ctx.fill();
+}
+
+function playUpgrade(tier, onDone) {
+  const info = UP_INFO[tier];
+  if (!info) { if (onDone) onDone(); return; }
+  upCount++;
+  if (upInstant) {
+    save.upgradeSeen = Math.max(save.upgradeSeen, tier);
+    save.pendingUpgrade = 0;
+    writeSave();
+    if (onDone) onDone();
+    return;
+  }
+  if (upAnim) return;
+
+  const host = $("#upgrade"), cv = $("#upgrade-canvas");
+  if (!host || !cv) { if (onDone) onDone(); return; }
+  const W = window.innerWidth, H = window.innerHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * dpr);
+  cv.height = Math.round(H * dpr);
+  cv.style.width = W + "px";
+  cv.style.height = H + "px";
+  const ctx = cv.getContext("2d");
+  const s = Math.min(W / 360, H / 440);
+  const ox = W / 2 - 160 * s, oy = H / 2 - 180 * s;
+
+  const oldCv = upLayer(info.old, { sign: true, door: true, awning: info.old === 1 || info.old === 2 });
+  const bodyCv = upLayer(tier, { sign: false, door: false, awning: false });
+  const doorCv = document.createElement("canvas");
+  doorCv.width = 56; doorCv.height = 102;
+  {
+    const dc = doorCv.getContext("2d");
+    dc.fillStyle = tier === 3 ? "rgba(220,230,245,.55)" : "rgba(150,105,70,.75)";
+    dc.fillRect(0, 0, 56, 102);
+    dc.fillStyle = "rgba(255,255,255,.22)";
+    dc.fillRect(6, 8, 44, 72);
+    dc.fillStyle = "#d9c9a5";
+    dc.beginPath(); dc.arc(47, 56, 2.4, 0, Math.PI * 2); dc.fill();
+    dc.strokeStyle = upPal(tier).wood; dc.lineWidth = 4;
+    upRR(dc, 2, 2, 52, 98, 3); dc.stroke();
+  }
+
+  const dust = [];
+  for (let i = 0; i < 8; i++) dust.push({ x: 80 + Math.random() * 160, y0: 300, r: 1 + Math.random(), ph: Math.random() });
+
+  host.classList.remove("hidden");
+  host.style.background = info.bg;
+  document.body.classList.add("upgrading");
+  const card = $("#upgrade-card"), veil = $("#upgrade-veil");
+  if (card) { card.style.opacity = 0; card.classList.remove("show"); }
+  ["#up-tier", "#up-name", "#up-sub"].forEach((sel) => { const el = $(sel); if (el) el.style.opacity = 0; });
+  $("#up-tier").textContent = "第 " + tier + " 级";
+  $("#up-name").textContent = info.name;
+  $("#up-sub").textContent = info.sub;
+
+  const state0 = { start: performance.now(), done: false, tier, onDone };
+  upAnim = state0;
+
+  function end() {
+    if (state0.done) return;
+    state0.done = true;
+    save.upgradeSeen = Math.max(save.upgradeSeen, state0.tier);
+    save.pendingUpgrade = 0;
+    writeSave();
+    upAnim = null;
+    host.classList.add("hidden");
+    document.body.classList.remove("upgrading");
+    const cb = state0.onDone;
+    if (cb) cb();
+  }
+
+  function tap() {
+    const t = performance.now() - state0.start;
+    if (t >= UP_SKIP_AT) state0.start -= (UP_SKIP_TO - Math.min(t, UP_SKIP_TO));
+  }
+  host.onclick = tap;
+
+  function frame(now) {
+    if (state0.done) return;
+    let t = now - state0.start;
+    if (t >= UP_MS) { end(); return; }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = info.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(s, s);
+    ctx.beginPath();
+    ctx.rect(-40, -40, 400, 440);
+    ctx.clip();
+
+    // 0–1100 旧店面
+    if (t < 1100) {
+      const a = t < 900 ? 1 : Math.max(0, 1 - (t - 900) / 200);
+      const sc = t < 600 ? 1 - 0.06 * upEaseInOutQuad(t / 600) : 0.94;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(160, 190);
+      ctx.scale(sc, sc);
+      ctx.translate(-160, -190);
+      ctx.drawImage(oldCv, 0, 0);
+      ctx.fillStyle = "rgba(247,241,234,.45)"; // 去饱和
+      ctx.fillRect(0, 0, 320, 360);
+      ctx.restore();
+    }
+
+    // 600– 新店面
+    if (t >= 600) {
+      const gp = Math.min(1, (t - 600) / 500);
+      const groundY = 360 - 60 * upEaseInOutQuad(gp);
+      ctx.fillStyle = tier === 3 ? "#e7e3ee" : tier === 4 ? "#efe8db" : "#efe4d6";
+      ctx.fillRect(-40, groundY, 400, 420);
+
+      const wp = Math.min(1, (t - 600) / 700);
+      const wallH = 184 * upEaseOutCubic(wp);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 300 - wallH, 320, wallH + 80);
+      ctx.clip();
+      ctx.drawImage(bodyCv, 0, 0);
+      ctx.restore();
+
+      if (tier === 2) {
+        const ap = Math.min(1, (t - 600) / 700);
+        upAwning(ctx, 2, 0.4 + 0.6 * upEaseOutBack(ap));
+      }
+
+      // 招牌：1700 起落下，逐字出现
+      if (t >= 1700) {
+        const dp = Math.min(1, (t - 1700) / 350);
+        const off = -90 * (1 - upEaseOutCubic(dp));
+        const charsShown = Math.floor(Math.max(0, t - 2050) / 70);
+        const glow = Math.max(0, Math.min(1, (t - 2050) / 350)) * (1 - Math.max(0, Math.min(1, (t - 2400) / 400)));
+        ctx.save();
+        ctx.translate(0, off);
+        upSign(ctx, tier, Math.min(9, charsShown), glow);
+        ctx.restore();
+      }
+
+      // 门 2400–2700 打开，暖光溢出
+      if (t >= 2400) {
+        const dp = Math.min(1, (t - 2400) / 300);
+        const ang = (-75 * Math.PI / 180) * upEaseOutCubic(dp);
+        const d = upDoorRect();
+        ctx.save();
+        ctx.beginPath();
+        upRR(ctx, d.x, d.y, d.w, d.h, 3);
+        ctx.clip();
+        ctx.translate(d.x, d.y);
+        ctx.scale(Math.cos(ang), 1);
+        ctx.drawImage(doorCv, 0, 0);
+        ctx.restore();
+        // 门内暖光三角
+        const gp2 = upEaseOutCubic(dp);
+        ctx.fillStyle = "rgba(255,214,150," + (0.35 * gp2).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(d.x + 4, d.y + d.h);
+        ctx.lineTo(d.x + 8, d.y + 6);
+        ctx.lineTo(d.x + 150 * gp2, d.y + d.h);
+        ctx.closePath();
+        ctx.fill();
+        // 两个客人剪影从右边缘走进来
+        const ip = Math.max(0, Math.min(1, (t - 2450) / 500));
+        const ex = 340 - 180 * upEaseInOutQuad(ip);
+        upSilhouette(ctx, ex, 56);
+        upSilhouette(ctx, ex + 26, 48);
+        // 8 个尘埃点上浮
+        dust.forEach((dd) => {
+          const dp2 = Math.max(0, Math.min(1, (t - 2450) / 1800));
+          if (dp2 <= 0) return;
+          const y = dd.y0 - 40 * dp2;
+          ctx.globalAlpha = 0.5 * (1 - dp2);
+          ctx.fillStyle = "#c9a05e";
+          ctx.beginPath(); ctx.arc(dd.x, y, dd.r, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+    }
+    ctx.restore();
+
+    // 标题卡（DOM）：3100 起
+    if (t >= 3100) {
+      const vp = Math.min(1, (t - 3100) / 200);
+      if (veil) veil.style.opacity = (0.55 * vp).toFixed(3);
+      if (card) card.style.opacity = 1;
+      const line = (sel, at) => {
+        const el = $(sel);
+        if (!el) return;
+        const a = Math.max(0, Math.min(1, (t - at) / 150));
+        el.style.opacity = a.toFixed(3);
+        el.style.transform = "translateY(" + (6 * (1 - a)).toFixed(1) + "px)";
+      };
+      line("#up-tier", 3150);
+      line("#up-name", 3300);
+      line("#up-sub", 3450);
+      if (t >= 4200) {
+        const a = Math.max(0, 1 - (t - 4200) / 300);
+        if (veil) veil.style.opacity = (0.55 * a).toFixed(3);
+        if (card) card.style.opacity = a.toFixed(3);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
 }
 
 /* ================= 保存图片 ================= */
@@ -2638,9 +3460,44 @@ $("#start").onclick = startOrder;
 $("#free").onclick = startFree;
 $("#deliver").onclick = deliver;
 $("#save").onclick = savePhoto;
-$("#next").onclick = startOrder;
+$("#topcoat").onclick = () => {
+  topcoat = !topcoat;
+  $("#topcoat").textContent = "封层：" + (topcoat ? "开" : "关");
+  scheduleRender();
+};
+$("#next").onclick = () => {
+  if (save.pendingUpgrade && save.pendingUpgrade > save.upgradeSeen) {
+    playUpgrade(save.pendingUpgrade, () => { startOrder(); });
+  } else {
+    startOrder();
+  }
+};
 $("#home-btn").onclick = () => { refreshHome(); show("home"); };
 $("#quit").onclick = () => { refreshHome(); show("home"); };
+
+/* 切后台再写一次盘（防御性，正常流程已经写过） */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") writeSave();
+});
+
+function boot() {
+  loadSave();
+  if (state.screen === "home") drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
+  refreshHome();
+  paintTopBar();
+  buildTools();
+  applyDecorUnlocks();
+  syncTools();
+  /* 直接打开 play / free 的入口（调试与分享用） */
+  if (location.hash === "#play") startOrder();
+  if (location.hash === "#free") startFree();
+  /* 上次没看完的升级动画：补播一次，播完停在首页 */
+  if (save.pendingUpgrade > save.upgradeSeen) {
+    setTimeout(() => {
+      playUpgrade(save.pendingUpgrade, () => { refreshHome(); show("home"); });
+    }, 350);
+  }
+}
 
 window.addEventListener("load", () => {
   if (state.screen === "home") drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
@@ -2654,20 +3511,34 @@ window.addEventListener("resize", () => {
 /* ================= 封面 ================= */
 
 function refreshHome() {
-  let best = null;
-  try { best = JSON.parse(localStorage.getItem("nail_best") || "null"); } catch (e) {}
-  $("#best").textContent = best && best.total
-    ? `上一回赚了 ¥${best.total}，接了 ${best.level} 单`
-    : "今天还没开门";
+  const orders = state.level;
+  const tier = tierOf(orders);
+  shopTier = tier;
+  document.body.dataset.shop = String(tier);
+  const k = $("#home-kicker"), h = $("#home-title"), l = $("#home-lede");
+  if (k) k.textContent = SHOP_KICKER[tier - 1];
+  if (h) h.textContent = tier >= 4 ? "指尖工作室" : "指尖小铺";
+  if (l) {
+    l.innerHTML = tier === 1
+      ? "巷子最里头的美甲摊。她说一句想要的样子，<br>你一笔一笔涂出来。"
+      : SHOP_LEDE[tier - 1];
+  }
+  const best = $("#best");
+  if (best) {
+    if (tier === 1) best.textContent = orders > 0 ? "已接 " + fmtMoney(orders) + " 单 · 营业额 ¥" + fmtMoney(state.total) : "今天还没开门";
+    else if (tier < 4) best.textContent = SHOP_SHORT[tier - 1] + " · 已接 " + fmtMoney(orders) + " 单 · 还差 " + (SHOP_THRESHOLDS[tier - 1] - orders) + " 单";
+    else {
+      const stars = Math.min(5, Math.max(1, Math.floor((orders - SHOP_THRESHOLDS[2]) / 50)));
+      best.textContent = "工作室 · 共 " + fmtMoney(orders) + " 单 · 口碑 " + "★".repeat(stars) + "☆".repeat(5 - stars);
+    }
+  }
+  const st = $("#start");
+  if (st) st.textContent = orders > 0 ? "继续接单" : "开始接单";
+  const nx = $("#home-next");
+  if (nx) nx.textContent = orders > 0 ? "第 " + (orders + 1) + " 单" : "";
 }
 
-drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
-refreshHome();
-buildTools();
-syncTools();
-/* 直接打开 play / free 的入口（调试与分享用） */
-if (location.hash === "#play") startOrder();
-if (location.hash === "#free") startFree();
+boot();
 
 /* 自测 / 自动化入口：验收脚本通过 window.__nail 读内部状态，游戏本身不用它 */
 window.__nail = {
@@ -2677,10 +3548,22 @@ window.__nail = {
   COLOR_MAP, PALETTE_RGB, FINGER_NAMES,
   getOps: () => ops,
   getDecors: () => decors,
+  getStats: () => stats,
   getHintOn: () => hintOn,
   getLive: () => live,
   startOrder,
+  startFree,
   renderHand,
   deliver,
   setLevel: (n) => { state.level = n; },
+  getSave: () => save,
+  tierOf, SHOP_THRESHOLDS, TIER_MONEY,
+  getUpgradeCount: () => upCount,
+  getUpAnim: () => (upAnim ? { start: upAnim.start, t: performance.now() - upAnim.start } : null),
+  setUpgradeInstant: (v) => { upInstant = !!v; },
+  playUpgrade,
+  nextOrder: () => { $("#next").onclick(); },
+  refreshHome,
+  paintTopBar,
+  startFreeMode: startFree,
 };
