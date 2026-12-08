@@ -1832,23 +1832,15 @@ function updateGuidance() {
     if (!nm) return "";
     return gg.covered / Math.max(1, gg.total) >= 0.40 ? nm : "";
   };
+  // 常驻那行只留两件事：这一只要什么色、现在手上是什么色。路径与其它手指的差错去「提示」面板看
   const selfWrong = paintedWrong(g[idx], idx);
-  const otherWrong = [];
-  g.forEach((gg, i) => {
-    if (i === idx) return;
-    const nm = paintedWrong(gg, i);
-    if (nm) otherWrong.push(`${FINGER_NAMES[i]}现在涂成了${nm}`);
-  });
-  const nowTag = selfWrong ? `<span class="nw">（现在涂成了 ${selfWrong}）</span>` : "";
+  const nowTag = selfWrong ? `<span class="nw"> · 现在 ${selfWrong}</span>` : "";
   const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}${nowTag}${decorTag}`;
   const bits = [];
-  if (!g[idx].colorOk) bits.push(colorPath(t.color).replace(/^颜色 → /, "颜色→").replace(/\s*→\s*/g, "→"));
   if (!g[idx].finishOk) bits.push(FINISH_HINT[t.finish]);
   if (!g[idx].decorOk && t.decor === "none") bits.push("别加装饰");
-  let line2 = bits.length ? bits.join("；") : "这一只可以了";
-  if (otherWrong.length === 1) line2 += `；<span class="nw">另外 ${otherWrong[0]}</span>`;
-  else if (otherWrong.length) line2 += `；另外 ${otherWrong.join("，")}`;
-  el.innerHTML = `<span class="hb">${line1}<br>${line2}</span>`;
+  const line2 = bits.join("；");
+  el.innerHTML = `<span class="hb">${line1}${line2 ? `<br>${line2}` : ""}</span>`;
   el.style.setProperty("--dot", c.hex);
 }
 
@@ -1910,18 +1902,18 @@ function syncHintChip() {
   if (b) b.textContent = "手上的提示：" + (hintOn ? "开" : "关");
 }
 
-/* 手上最多一个虚线圈，只框「第一只还没做好的甲」，1.2 秒脉冲一次；
-   无操作超过 6 秒就停，别一直闪 */
+/* 手上把「还没做好的甲」全部框成同一圈虚线（不挑一只，免得只有拇指有框看着像出错），
+   1.2 秒脉冲一次；无操作超过 6 秒就停，别一直闪 */
 function drawHintOverlay(ctx) {
   if (state.screen !== "play") return;
   if (state.order) {
     if (hintNail >= 0 && hintNail < NAILS.length) drawTargetGhost(ctx, hintNail);
     if (hintOn && !state.free && Date.now() - lastAct <= 6000) {
       const g = hintDiag || diagnose();
-      const idx = firstUnfinished(g);
-      if (idx >= 0) {
-        const n = NAILS[idx];
-        const pulse = 0.42 + 0.33 * (0.5 + 0.5 * Math.sin(((Date.now() % 1200) / 1200) * Math.PI * 2));
+      const pulse = 0.42 + 0.33 * (0.5 + 0.5 * Math.sin(((Date.now() % 1200) / 1200) * Math.PI * 2));
+      g.forEach((gg, i) => {
+        if (gg.pts >= 3) return;
+        const n = NAILS[i];
         ctx.save();
         ctx.translate(n.cx, n.cy);
         ctx.rotate(n.rot);
@@ -1931,45 +1923,9 @@ function drawHintOverlay(ctx) {
         ctx.strokeStyle = `rgba(176,86,106,${pulse.toFixed(3)})`;
         ctx.stroke();
         ctx.restore();
-      }
+      });
     }
   }
-  drawGuideOverlay(ctx);
-}
-
-/* 第 1 单第①步：气泡指着拇指甲，写「按住甲面，涂满这一只」 */
-function drawGuideOverlay(ctx) {
-  if (!state.order || state.free || state.level !== 0) return;
-  if (guideStep() !== 0) return;
-  if (zoom.k > 1.01) return;   // 放大时气泡会跟着放大得很大，先收起
-  const n = NAILS[0];
-  const text = "轻点甲面可以放大 · 按住涂满";
-  ctx.save();
-  ctx.font = '600 24px "PingFang SC",-apple-system,sans-serif';
-  const tw = ctx.measureText(text).width;
-  const pad = 16;
-  const bw = tw + pad * 2, bh = 46;
-  const bx = Math.min(IMG_W - bw - 12, n.cx + 40);
-  const by = n.cy - 170;
-  ctx.fillStyle = "rgba(255,253,250,.97)";
-  ctx.strokeStyle = "rgba(176,86,106,.55)";
-  ctx.lineWidth = 1.5;
-  rrPath(ctx, bx, by, bw, bh, 14);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(bx + 22, by + bh);
-  ctx.lineTo(n.cx + 6, n.cy - 34);
-  ctx.strokeStyle = "rgba(176,86,106,.6)";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([5, 4]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = "#7a3b4a";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, bx + pad, by + bh / 2 + 1);
-  ctx.restore();
 }
 
 function drawTargetGhost(ctx, d) {
