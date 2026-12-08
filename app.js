@@ -308,12 +308,13 @@ function zoomGo(d) {
   if (d >= 0 && d < NAILS.length) {
     const n = NAILS[d];
     const k = zoomTargetK(n);
-    // 拇指/小指贴着底图边缘：放大后中心往画面中间让一点，别让半屏是空白
+    // 甲居中；只做一点点让位（贴边时最多把中心挪 35%/55% 个半视野），指甲始终在中央
     const halfW = IMG_W / (2 * k), halfH = IMG_H / (2 * k);
+    const mx = 0.35 * halfW, my = 0.55 * halfH;
     zoom.d = d;
     zoom.tk = k;
-    zoom.tpx = halfW * 2 >= IMG_W ? IMG_W / 2 : Math.min(Math.max(n.cx, halfW), IMG_W - halfW);
-    zoom.tpy = halfH * 2 >= IMG_H ? IMG_H / 2 : Math.min(Math.max(n.cy, halfH), IMG_H - halfH);
+    zoom.tpx = mx * 2 >= IMG_W ? IMG_W / 2 : Math.min(Math.max(n.cx, mx), IMG_W - mx);
+    zoom.tpy = my * 2 >= IMG_H ? IMG_H / 2 : Math.min(Math.max(n.cy, my), IMG_H - my);
   } else {
     zoom.d = -1;
     zoom.tk = 1;                 // k=1 时中心点不起作用，画面自然回到全手
@@ -621,9 +622,12 @@ function drawPaintedHand(canvas, width) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
   ctx.clearRect(0, 0, IMG_W, IMG_H);
-  // 放大时铺一层暖纸色底：指甲周围露出来的是手指和空白，不要透出页面底色显得发虚
+  // 放大时铺一层暖光纸面做背景：指甲周围露出来的是手指和空白，不要透出页面底色显得发虚
   if (zoom.k > 1.005) {
-    ctx.fillStyle = "#f6ece3";
+    const bg = ctx.createRadialGradient(IMG_W / 2, IMG_H / 2, 30, IMG_W / 2, IMG_H / 2, IMG_W * 0.92);
+    bg.addColorStop(0, "#fbf3ea");
+    bg.addColorStop(1, "#eee1d5");
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, IMG_W, IMG_H);
   }
   zoomApply(ctx);
@@ -2021,6 +2025,7 @@ function renderHand() {
   if (ctx) {
     ctx.save();
     zoomApply(ctx);          // 湿漆、提示圈都画在图像坐标里，跟着一起放大
+    drawZoomFrame(ctx);
     drawWetOverlay(ctx);
     drawHintOverlay(ctx);
     ctx.restore();
@@ -2041,6 +2046,20 @@ function ensureHandVisible() {
   if (nailBottom > d.top - 4) {
     window.scrollTo(0, Math.max(0, Math.round((window.scrollY || 0) + nailBottom - (d.top - 8))));
   }
+}
+
+/* 放大时给这只甲描一圈很淡的边：甲床和手指颜色接近，有这个圈才知道往哪儿涂 */
+function drawZoomFrame(ctx) {
+  if (zoom.k <= 1.01 || zoom.d < 0) return;
+  const n = NAILS[zoom.d];
+  ctx.save();
+  ctx.translate(n.cx, n.cy);
+  ctx.rotate(n.rot);
+  nailPath(ctx, 0, 0, n.w, n.h);
+  ctx.strokeStyle = "rgba(150,96,74,.30)";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.restore();
 }
 
 let rafPending = false;
