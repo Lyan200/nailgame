@@ -2391,8 +2391,8 @@ function endStroke() {
 
 handCanvas.addEventListener("pointerdown", (ev) => {
   const [x, y] = toImage(ev);
-  // 放大中，点到这只甲以外 = 看回全手
-  if (zoomIsOn() && localQ(NAILS[zoom.d], x, y) > 1.35) {
+  // 放大中，点到这只甲以外（连指腹边缘都算上）= 看回全手
+  if (zoomIsOn() && localQ(NAILS[zoom.d], x, y) > 2.4) {
     zoomGo(-1);
     return;
   }
