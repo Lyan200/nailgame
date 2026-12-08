@@ -274,6 +274,100 @@ const NAILS = [
   { d: 4, name: "小指",   cx: 605, cy: 271, w: 41, h: 72, rot:  0.297 },
 ];
 
+/* ================= 单甲放大 ================= */
+/* 轻点一只甲 → 这只甲放大到画面中央（约 4–6 倍），好涂、好摆装饰。
+   涂色 / 判分 / 存档仍然全部在 IMG_W×IMG_H 的图像坐标里，
+   放大只是给画布加一层视图变换；进出时把指针坐标反算回图像坐标，
+   所以笔画、装饰、撤销重放、蒙版裁切、打分都不受影响。 */
+const ZOOM_MIN = 3.6, ZOOM_MAX = 6.2;
+const zoom = {
+  d: -1,                                  // 正在放大的甲，-1 = 看全手
+  k: 1, px: IMG_W / 2, py: IMG_H / 2,     // 当前视图：以 (px,py) 为中心放大 k 倍
+  tk: 1, tpx: IMG_W / 2, tpy: IMG_H / 2,  // 目标（逐帧逼近，进出都是软动画）
+  raf: 0,
+};
+
+function zoomTargetK(n) {
+  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, (IMG_W * 0.36) / n.w));
+}
+function zoomIsOn() { return zoom.d >= 0; }
+/* 给已经 setTransform 到图像坐标的 ctx 叠上当前放大视图 */
+function zoomApply(ctx) {
+  if (zoom.k === 1) return;
+  ctx.translate(IMG_W / 2, IMG_H / 2);
+  ctx.scale(zoom.k, zoom.k);
+  ctx.translate(-zoom.px, -zoom.py);
+}
+/* 图像坐标 → 放大后画面上对应的图像坐标（笔刷覆盖层用） */
+function zoomScreenPoint(x, y) {
+  if (zoom.k === 1) return [x, y];
+  return [IMG_W / 2 + (x - zoom.px) * zoom.k, IMG_H / 2 + (y - zoom.py) * zoom.k];
+}
+
+function zoomGo(d) {
+  if (d >= 0 && d < NAILS.length) {
+    const n = NAILS[d];
+    const k = zoomTargetK(n);
+    // 拇指/小指贴着底图边缘：放大后中心往画面中间让一点，别让半屏是空白
+    const halfW = IMG_W / (2 * k), halfH = IMG_H / (2 * k);
+    zoom.d = d;
+    zoom.tk = k;
+    zoom.tpx = halfW * 2 >= IMG_W ? IMG_W / 2 : Math.min(Math.max(n.cx, halfW), IMG_W - halfW);
+    zoom.tpy = halfH * 2 >= IMG_H ? IMG_H / 2 : Math.min(Math.max(n.cy, halfH), IMG_H - halfH);
+  } else {
+    zoom.d = -1;
+    zoom.tk = 1;                 // k=1 时中心点不起作用，画面自然回到全手
+    zoom.tpx = IMG_W / 2;
+    zoom.tpy = IMG_H / 2;
+  }
+  zoomSyncBar();
+  if (d >= 0) zoomTip();
+  if (!zoom.raf) zoom.raf = requestAnimationFrame(zoomTick);
+}
+
+/* 第一次放大时在提示条上说一句怎么回去，3.6 秒后自动回到正常指引 */
+let zoomTipTimer = 0;
+function zoomTip() {
+  const el = $("#hint");
+  if (!el) return;
+  el.textContent = "按住放大后的甲面涂；点甲外或「看全手」回来。";
+  el.style.removeProperty("--dot");
+  clearTimeout(zoomTipTimer);
+  zoomTipTimer = setTimeout(() => refreshHints(), 3600);
+}
+
+function zoomReset() {
+  zoom.d = -1;
+  zoom.k = zoom.tk = 1;
+  zoom.px = zoom.tpx = IMG_W / 2;
+  zoom.py = zoom.tpy = IMG_H / 2;
+  if (zoom.raf) { cancelAnimationFrame(zoom.raf); zoom.raf = 0; }
+  zoomSyncBar();
+}
+
+function zoomTick() {
+  zoom.raf = 0;
+  const p = 0.26;
+  zoom.k += (zoom.tk - zoom.k) * p;
+  zoom.px += (zoom.tpx - zoom.px) * p;
+  zoom.py += (zoom.tpy - zoom.py) * p;
+  const done = Math.abs(zoom.tk - zoom.k) < 0.005
+    && Math.abs(zoom.tpx - zoom.px) < 0.6
+    && Math.abs(zoom.tpy - zoom.py) < 0.6;
+  if (done) { zoom.k = zoom.tk; zoom.px = zoom.tpx; zoom.py = zoom.tpy; }
+  renderHand();
+  if (!done && zoom.raf === 0) zoom.raf = requestAnimationFrame(zoomTick);
+}
+
+function zoomSyncBar() {
+  const bar = typeof document !== "undefined" ? $("#zoombar") : null;
+  if (!bar) return;
+  const on = typeof state !== "undefined" && state.screen === "play" && zoomIsOn();
+  bar.classList.toggle("hidden", !on);
+  const lb = $("#zoom-label");
+  if (lb) lb.textContent = on ? NAILS[zoom.d].name + " · 放大涂" : "";
+}
+
 /* 底图 */
 const HAND_IMG = new Image();
 let handReady = false;
@@ -527,6 +621,12 @@ function drawPaintedHand(canvas, width) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
   ctx.clearRect(0, 0, IMG_W, IMG_H);
+  // 放大时铺一层暖纸色底：指甲周围露出来的是手指和空白，不要透出页面底色显得发虚
+  if (zoom.k > 1.005) {
+    ctx.fillStyle = "#f6ece3";
+    ctx.fillRect(0, 0, IMG_W, IMG_H);
+  }
+  zoomApply(ctx);
   if (handReady) {
     ctx.drawImage(HAND_IMG, 0, 0, IMG_W, IMG_H);
   } else {
@@ -1494,6 +1594,7 @@ function show(id) {
   brushKill();
   const dock = $("#dock");
   if (dock) dock.classList.toggle("hidden", id !== "play");
+  zoomReset();          // 换一单 / 回小店：退回到看全手
   closeSheet();
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
 }
@@ -1836,8 +1937,9 @@ function drawHintOverlay(ctx) {
 function drawGuideOverlay(ctx) {
   if (!state.order || state.free || state.level !== 0) return;
   if (guideStep() !== 0) return;
+  if (zoom.k > 1.01) return;   // 放大时气泡会跟着放大得很大，先收起
   const n = NAILS[0];
-  const text = "按住甲面，涂满这一只";
+  const text = "轻点甲面可以放大 · 按住涂满";
   ctx.save();
   ctx.font = '600 24px "PingFang SC",-apple-system,sans-serif';
   const tw = ctx.measureText(text).width;
@@ -1917,8 +2019,11 @@ function renderHand() {
   brushLayerSize();
   const ctx = $("#hand").getContext("2d");
   if (ctx) {
+    ctx.save();
+    zoomApply(ctx);          // 湿漆、提示圈都画在图像坐标里，跟着一起放大
     drawWetOverlay(ctx);
     drawHintOverlay(ctx);
+    ctx.restore();
   }
 }
 
@@ -2160,10 +2265,17 @@ const handCanvas = $("#hand");
 
 function toImage(ev) {
   const r = handCanvas.getBoundingClientRect();
-  return [((ev.clientX - r.left) / r.width) * IMG_W, ((ev.clientY - r.top) / r.height) * IMG_H];
+  let x = ((ev.clientX - r.left) / r.width) * IMG_W;
+  let y = ((ev.clientY - r.top) / r.height) * IMG_H;
+  if (zoom.k !== 1) {   // 放大视图里反算回图像坐标，笔画才落在真正的甲面上
+    x = zoom.px + (x - IMG_W / 2) / zoom.k;
+    y = zoom.py + (y - IMG_H / 2) / zoom.k;
+  }
+  return [x, y];
 }
 
 let live = null; // {op, last, d}
+let tapInfo = null; // 这一次按下是不是「轻点」：没怎么动就抬手 = 放大这只甲
 
 function beginStroke(ev) {
   const [x, y] = toImage(ev);
@@ -2224,6 +2336,7 @@ let wetTimer = 0;
 function moveStroke(ev) {
   if (!live) return;
   const [x, y] = toImage(ev);
+  if (tapInfo) tapInfo.moved = Math.max(tapInfo.moved, Math.hypot(x - tapInfo.x, y - tapInfo.y));
   const [lx, ly] = live.last;
   const seg = Math.hypot(x - lx, y - ly);
   if (seg < 1.2) return;
@@ -2244,6 +2357,24 @@ function endStroke() {
   brushHide();
   // 记下整笔里程，重放时才能把收笔收窄算对
   const op = live.op;
+  // 轻点一下指甲 = 放大这一只，不是画点：把这一下留下的点撤掉，再从干净画面放大
+  if (tapInfo && tapInfo.moved < 10 && Date.now() - tapInfo.t < 500
+      && op.type === "stroke" && op.nail >= 0) {
+    const d = op.nail;
+    tapInfo = null;
+    live = null;
+    wetUntil = 0;
+    clearTimeout(wetTimer);
+    ops.pop();
+    rebuildArt();
+    brushKill();
+    touchAct();
+    refreshHints();
+    zoomGo(d);          // 放大后再说一句怎么回去（refreshHints 之后，别被指引盖掉）
+    scheduleRender();
+    return;
+  }
+  tapInfo = null;
   let total = 0;
   for (let i = 1; i < op.points.length; i++) {
     total += Math.hypot(op.points[i][0] - op.points[i - 1][0], op.points[i][1] - op.points[i - 1][1]);
@@ -2260,11 +2391,20 @@ function endStroke() {
 
 handCanvas.addEventListener("pointerdown", (ev) => {
   const [x, y] = toImage(ev);
+  // 放大中，点到这只甲以外 = 看回全手
+  if (zoomIsOn() && localQ(NAILS[zoom.d], x, y) > 1.35) {
+    zoomGo(-1);
+    return;
+  }
   // 从手掌、空白处起手 = 正常滚页面；指甲上或贴边一点才开始涂
   const near = NAILS.some((n) => localQ(n, x, y) < 2.0);
   if (!near) return;
   ev.preventDefault();
   try { handCanvas.setPointerCapture(ev.pointerId); } catch (e) {}
+  // 没选装饰、也没在放大时，轻点一只甲 = 放大它（拖动涂色不受影响）
+  tapInfo = (!decorShape && !zoomIsOn())
+    ? { x, y, t: Date.now(), moved: 0, nail: nearestNail(x, y, 2.0) }
+    : null;
   beginStroke(ev);
 });
 handCanvas.addEventListener("pointermove", (ev) => {
@@ -2277,6 +2417,9 @@ handCanvas.addEventListener("pointercancel", endStroke);
 handCanvas.addEventListener("pointerleave", (ev) => {
   if (ev.buttons === 0) endStroke();
 });
+
+const zoomOutBtn = $("#zoom-out");
+if (zoomOutBtn) zoomOutBtn.onclick = () => zoomGo(-1);
 
 /* ================= 甲油刷覆盖层（只显示，不碰判定 / 存档） ================= */
 
@@ -2414,6 +2557,8 @@ function drawBrushOverlay(cv, op) {
 
   const s = cssW / IMG_W;   // 图像坐标 → CSS 像素
   const u = cssW / 390;     // 390 宽口径的等比缩放
+  // 放大视图里笔尖也要落在放大后的那个点上
+  const [bx0, by0] = zoomScreenPoint(brushView.x, brushView.y);
 
   let base, tipc, bristle;
   if (brush.mode === "eraser") {
@@ -2438,12 +2583,12 @@ function drawBrushOverlay(cv, op) {
   let ang = brushView.angle;
   if (ang > 0) {
     const reachX = (46 * u + 9 * u + 6 * u) * Math.sin((ang * Math.PI) / 180);
-    if (brushView.x * s + reachX > cssW - 1) ang = -ang;
+    if (bx0 * s + reachX > cssW - 1) ang = -ang;
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalAlpha = op;
-  ctx.translate(brushView.x * s, brushView.y * s);
+  ctx.translate(bx0 * s, by0 * s);
   ctx.rotate((ang * Math.PI) / 180);
 
   /* 刷头：圆头扇形，根部宽 rootW、尖前沿 tipW */
