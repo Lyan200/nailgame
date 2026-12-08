@@ -322,19 +322,7 @@ function zoomGo(d) {
     zoom.tpy = IMG_H / 2;
   }
   zoomSyncBar();
-  if (d >= 0) zoomTip();
   if (!zoom.raf) zoom.raf = requestAnimationFrame(zoomTick);
-}
-
-/* 第一次放大时在提示条上说一句怎么回去，3.6 秒后自动回到正常指引 */
-let zoomTipTimer = 0;
-function zoomTip() {
-  const el = $("#hint");
-  if (!el) return;
-  el.textContent = "按住放大后的甲面涂；点甲外或「看全手」回来。";
-  el.style.removeProperty("--dot");
-  clearTimeout(zoomTipTimer);
-  zoomTipTimer = setTimeout(() => refreshHints(), 3600);
 }
 
 function zoomReset() {
@@ -1799,49 +1787,16 @@ function refreshHints() {
 }
 
 function updateGuidance() {
-  const el = $("#hint");
-  if (!el) return;
   const dl = $("#deliver");
+  if (!dl) return;
+  // 中间那条常驻提示已经去掉：客人的需求卡里写着要什么，手上用虚线框标出还没做好的甲。
+  // 这里只剩一件事——五只都做好时让「交货」按钮闪一下。
   if (state.free || !state.order) {
-    el.textContent = "自由设计：选颜色直接涂，装饰点一下放在甲面上。";
-    el.style.removeProperty("--dot");
-    if (dl) dl.classList.remove("pulse");
+    dl.classList.remove("pulse");
     return;
   }
   const g = hintDiag || diagnose();
-  const idx = firstUnfinished(g);
-  if (idx < 0) {
-    el.textContent = "五只都做好了，点「交货」。";
-    el.style.removeProperty("--dot");
-    if (dl) dl.classList.add("pulse");
-    return;
-  }
-  if (dl) dl.classList.remove("pulse");
-  const t = state.order.design[idx];
-  const c = COLOR_MAP[t.color] || { name: "" };
-  const dot = c.name.indexOf("·");
-  const fam = dot >= 0 ? c.name.slice(0, dot) : c.name;
-  const tag = dot >= 0 ? c.name.slice(dot + 1) : "";
-  const needDecor = !g[idx].decorOk && t.decor !== "none";
-  const decorTag = needDecor ? ` · ${DECOR_NEED[t.decor]}${DECOR_UNIT[t.decor]}${DECOR_FAMILY_NAMES[t.decor]}` : "";
-  // 已经涂上色、但涂的不是要的那支：把「现在涂成了什么」用客人看的中文色名说出来
-  const paintedWrong = (gg, i) => {
-    if (!gg || gg.pts >= 3 || !gg.dom) return "";
-    if (gg.dom === state.order.design[i].color) return "";
-    const nm = (COLOR_MAP[gg.dom] || {}).name || "";
-    if (!nm) return "";
-    return gg.covered / Math.max(1, gg.total) >= 0.40 ? nm : "";
-  };
-  // 常驻那行只留两件事：这一只要什么色、现在手上是什么色。路径与其它手指的差错去「提示」面板看
-  const selfWrong = paintedWrong(g[idx], idx);
-  const nowTag = selfWrong ? `<span class="nw"> · 现在 ${selfWrong}</span>` : "";
-  const line1 = `${FINGER_NAMES[idx]} · ${fam}${tag ? `「${tag}」` : ""}${nowTag}${decorTag}`;
-  const bits = [];
-  if (!g[idx].finishOk) bits.push(FINISH_HINT[t.finish]);
-  if (!g[idx].decorOk && t.decor === "none") bits.push("别加装饰");
-  const line2 = bits.join("；");
-  el.innerHTML = `<span class="hb">${line1}${line2 ? `<br>${line2}` : ""}</span>`;
-  el.style.setProperty("--dot", c.hex);
+  dl.classList.toggle("pulse", firstUnfinished(g) < 0);
 }
 
 function renderHintPanel() {
@@ -2223,15 +2178,7 @@ function syncTools() {
   if ($("#decor-name")) {
     $("#decor-name").textContent = shp ? `现在放：${shp.name} · ${vv.name}` : "现在放：不装饰";
   }
-  if (state.order) {
-    updateGuidance();
-  } else {
-    $("#hint").textContent = decorShape
-      ? "点指甲放装饰；再点一次形状键就取消。"
-      : brush.mode === "eraser"
-        ? "在指甲上来回擦。"
-        : "手指直接在指甲上涂；白色涂指尖就是法式。";
-  }
+  if (state.order) updateGuidance();
 }
 
 /* ================= 手指绘画 ================= */

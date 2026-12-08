@@ -109,12 +109,6 @@ body.sheet-open .hand-wrap{will-change:transform}
 .tchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 
 /* ---------- 工具 ---------- */
-.pick-hint{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 2px 6px;padding:6px 12px;border-radius:10px;background:var(--rose-soft);font-size:13px;font-weight:500;color:var(--rose-ink);line-height:1.35;transition:opacity .18s ease}
-/* 面板打开时手上移，指尖会压住这行字；面板里已有同样的「下一步」，先隐掉 */
-body.sheet-open .pick-hint{opacity:0}
-.pick-hint::before{content:"";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dot,#b0566a);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
-.pick-hint .hb{flex:1;min-width:0}
-.pick-hint .nw{white-space:nowrap}
 .tools{margin-top:2px}
 .tool-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #f2ebe3}
 .tool-row:first-child{border-top:0}
