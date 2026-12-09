@@ -147,6 +147,17 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 }
 .sw.sm{width:26px;height:26px;border-width:2px}
 .sw.sm .sw-tag{font-size:8px;bottom:1px}
+/* 笔的选项上下排：名字 + 一段「这支笔涂出来多宽」的示意，选了能看出来 */
+#brush-row .chip{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:40px;justify-content:center;padding:5px 9px}
+#brush-row .chip::after{content:"";display:block;width:28px;height:3px;border-radius:2px;background:var(--rose-ink);opacity:.5}
+#brush-row .chip[data-id="line"]::after{height:2px}
+#brush-row .chip[data-id="thin"]::after{height:4px}
+#brush-row .chip[data-id="mid"]::after{height:6px}
+#brush-row .chip[data-id="thick"]::after{height:9px;width:32px}
+#brush-row .chip[data-id="soft"]::after{height:8px;background:linear-gradient(90deg,rgba(176,86,106,0),rgba(176,86,106,.85),rgba(176,86,106,0));opacity:.55}
+#brush-row .chip[data-id="glitter"]::after{height:8px;background:radial-gradient(circle,rgba(176,86,106,.9) 1px,rgba(176,86,106,0) 1.6px) repeat-x;background-size:5px 8px;opacity:.55}
+#brush-row .chip[data-id="eraser"]::after{height:6px;background:none;border:1px dashed rgba(120,104,92,.6);opacity:.8}
+#brush-row .chip.on::after{opacity:.95}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{
   border:1px solid var(--line);background:#fff;color:#5d534a;border-radius:11px;

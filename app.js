@@ -602,7 +602,7 @@ let stats = [];      // 每只甲上的闪粉粒数
 function resetStats() { stats = NAILS.map(() => ({ glitter: 0 })); }
 resetStats();
 
-const brush = { color: "nude4", size: BRUSH_MAP.mid.size, mode: "solid" };
+const brush = { color: "nude4", size: BRUSH_MAP.mid.size, mode: "solid", id: "mid" };
 let decorShape = null;
 let decorVariant = "white";
 let topcoat = false; // 封层：只叠在显示层，绝不进 actx 判定层（§2）
@@ -1268,7 +1268,7 @@ function paintPolishStroke(o, x0, y0, x1, y1, d0, total) {
   // 落笔锁在整片甲上：笔宽 = 1.02 × 甲宽，一笔下去就是一整片漆；
   // 粗细笔不改笔宽，只改 nailSurface 里的刷纹密度（细 9 / 中 7 / 粗 5）。
   const n = o.nail >= 0 ? NAILS[o.nail] : null;
-  const W = n ? n.w * 1.02 : o.size;
+  const W = n ? n.w * solidWidthK(o) : o.size;
   const dx = x1 - x0, dy = y1 - y0;
   const len = Math.hypot(dx, dy) || 0.0001;
   const base = d0 || 0, tot = total || 0;
@@ -1325,7 +1325,7 @@ function drawWetOverlay(ctx) {
   const n = NAILS[live.op.nail];
   const [x, y] = live.last;
   const [dx0, dy0] = live.dir || [0, 1];
-  const W = n.w;
+  const W = n.w * solidWidthK(live.op);
   const cr = Math.cos(n.rot), sr = Math.sin(n.rot);
   const cr2 = Math.cos(-n.rot), sr2 = Math.sin(-n.rot);
 
@@ -2140,6 +2140,7 @@ function buildTools() {
       if (b.id !== "glitter" && b.id !== "soft" && b.id !== "eraser") decorShape = null;
       syncTools();
       closeSheet();
+      toast("换成「" + b.name + "」");
     };
     br.appendChild(el);
   });
@@ -2317,8 +2318,14 @@ function drawDecorIcon(cv, shape, variant) {
 function setBrush(id) {
   const b = BRUSH_MAP[id];
   brush.mode = (id === "soft" || id === "glitter" || id === "eraser") ? id : "solid";
+  brush.id = b ? id : brush.id;
   if (b) brush.size = b.size;
 }
+
+/* 四支实心笔各画多宽（× 甲宽）：拉线笔画细带、粗笔一笔铺满。
+   以前四支都按整片甲宽画，选了跟没选一样，所以「点笔没反应」。 */
+const SOLID_WIDTH_K = { 4: 0.34, 8: 0.62, 16: 0.88, 27: 1.02 };
+function solidWidthK(o) { return SOLID_WIDTH_K[o.size] || 1.02; }
 
 function syncTools() {
   $$("#family-row .chip").forEach((el) => el.classList.toggle("on", el.dataset.id === colorFam));
@@ -2329,6 +2336,11 @@ function syncTools() {
   if ($("#color-name")) $("#color-name").textContent = "当前颜色：" + (cur ? cur.name : "");
   const dd = $("#dock-dot");
   if (dd) dd.style.background = cur ? cur.hex : "#ccc";
+  const db = $("#dock-brush");
+  if (db) {
+    const bn = BRUSH_MAP[brush.id] ? BRUSH_MAP[brush.id].name : "笔";
+    db.innerHTML = '<span class="dock-ico">✎</span><span id="dock-brush-name">' + bn + "</span>";
+  }
   $$("#brush-row .chip").forEach((el) => {
     const id = el.dataset.id;
     const on = id === "soft" || id === "glitter" || id === "eraser"
@@ -2405,6 +2417,7 @@ function beginStroke(ev) {
     mode: brush.mode,
     color: brush.color,
     size: brush.size,
+    bid: brush.id,
     seed: (Math.random() * 1e6) | 0,
     nail: lock,
     points: [[sx, sy]],
