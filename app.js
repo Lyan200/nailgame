@@ -335,10 +335,9 @@ function zoomGo(d) {
     document.body.classList.add("zooming");
     requestAnimationFrame(() => {
       const wrap = document.querySelector(".hand-wrap");
-      const dock = $("#dock");
-      if (!wrap || !dock) return;
-      const dh = dock.offsetHeight + 10;
-      const over = wrap.getBoundingClientRect().bottom - (window.innerHeight - dh);
+      if (!wrap) return;
+      // 工具条挪到顶上了，底下没有挡板：把整只手滚进屏幕就行
+      const over = wrap.getBoundingClientRect().bottom - (window.innerHeight - 10);
       if (over > 0) window.scrollBy({ top: over, behavior: "smooth" });
     });
   } else {
@@ -1729,9 +1728,8 @@ function fitHandToSheet() {
     const top = cr.top + (minY / IMG_H) * cr.height;
     const bot = cr.top + (maxY / IMG_H) * cr.height;
     if (bot > sheetTop - 8) {
-      // 上界取订单卡下沿，下界取面板顶边；甲面整段缩进这条带里
-      const card = $("#order-card");
-      const availTop = Math.max(0, (card ? card.getBoundingClientRect().bottom : 0) + 8);
+      // 上界取手图自己的上沿（订单卡已挪到手下），下界取面板顶边；甲面整段缩进这条带里
+      const availTop = Math.max(0, cr.top);
       const availBot = sheetTop - 8;
       const s = Math.max(0.5, Math.min(1, (availBot - availTop) / (bot - top)));
       const t = availTop - cr.top - (top - cr.top) * s;
@@ -2009,12 +2007,12 @@ let handW = 340;
 function renderHand() {
   const wrap = $(".hand-wrap");
   handW = Math.min(400, Math.max(260, wrap.clientWidth));
-  // 矮屏（如 360×640）把手指收进工具条上方，别让甲根压在「交货」下面
+  // 手夹在「顶上工具条」和「底下订单卡」之间；屏幕最底一条留给系统放大条
   const r = wrap.getBoundingClientRect();
   const top = r.top + (window.scrollY || 0);
-  const dock = $("#dock");
-  const dockH = (dock ? dock.offsetHeight : 64) + 6;
-  const availH = window.innerHeight - top - dockH;
+  const card = $("#order-card");
+  const cardH = (card && !card.classList.contains("hidden")) ? card.offsetHeight + 8 : 0;
+  const availH = window.innerHeight - top - cardH - 56;
   const wantH = handW * IMG_H / IMG_W;
   if (availH > 180 && availH < wantH - 8) {
     handW = Math.max(260, Math.floor(availH * IMG_W / IMG_H));
@@ -2037,15 +2035,16 @@ function renderHand() {
    避免拇指（第一只常指）整只藏在工具条后面；掌根以下的空白不必滚进来 */
 function ensureHandVisible() {
   if (state.screen !== "play") return;
-  const cv = $("#hand"), dock = $("#dock");
-  if (!cv || !dock) return;
-  const b = cv.getBoundingClientRect(), d = dock.getBoundingClientRect();
+  const cv = $("#hand");
+  if (!cv) return;
+  const b = cv.getBoundingClientRect();
   const scale = (b.width || 1) / IMG_W;
   let low = 0;
   NAILS.forEach((n) => { low = Math.max(low, (n.cy + n.h * 0.55) * scale); });
   const nailBottom = b.top + low;
-  if (nailBottom > d.top - 4) {
-    window.scrollTo(0, Math.max(0, Math.round((window.scrollY || 0) + nailBottom - (d.top - 8))));
+  const limit = window.innerHeight - 10;   // 底下是订单卡，滚过就行
+  if (nailBottom > limit) {
+    window.scrollTo(0, Math.max(0, Math.round((window.scrollY || 0) + nailBottom - limit)));
   }
 }
 

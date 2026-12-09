@@ -81,8 +81,6 @@ h1{
 .hand-wrap{display:flex;justify-content:center;margin:2px 0 10px;position:relative;transform-origin:50% 0;transition:transform .18s ease-out}
 /* 面板盖住甲面时由 JS 量出位移/缩放（fitHandToSheet），这里只管过渡 */
 body.sheet-open .hand-wrap{will-change:transform}
-/* 放大涂时给底部留出工具条的高度（配合 zoomGo 里的滚动），甲尖不会被「提示」键压住 */
-body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 .hand-wrap canvas{touch-action:none;cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='30' viewBox='0 0 24 30'><rect x='10.2' y='0' width='3.6' height='11' rx='1.2' fill='%231c1815'/><rect x='9.6' y='10.4' width='4.8' height='3.2' rx='1' fill='%23c9a05e'/><path d='M6.5 13.6h11l-1.6 5.4a4 4 0 0 1-7.8 0z' fill='%23b0566a'/><circle cx='12' cy='22.6' r='2.6' fill='%23f7e9ea'/></svg>") 12 26, crosshair;user-select:none;-webkit-user-select:none}
 /* 甲油刷覆盖层：只显示，不接事件、不进判定/存档 */
 .brushcv{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
@@ -204,11 +202,12 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 #result .ghost{margin-top:8px}
 /* ---------- 底部工具条 + 工具面板（始终可见） ---------- */
 .dock{
-  position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:60;
+  position:fixed;left:50%;transform:translateX(-50%);top:0;z-index:60;
   display:flex;gap:5px;width:min(520px,100%);
-  padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+  padding:calc(8px + env(safe-area-inset-top)) 10px 8px;
   background:rgba(251,247,243,.97);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
-  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 6px 18px rgba(60,40,30,.06);
 }
 .dock-btn{
   flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
@@ -250,10 +249,11 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 #decor-off{margin-top:12px;width:100%;padding:10px;font-size:13px}
 
 /* ---------- 单屏幕版式 ---------- */
-#play{padding-bottom:92px}
+/* 工具条在顶上（手机底部的系统放大条会压住最底一条），订单卡挪到手下面 */
+#play{padding-top:calc(64px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .dock-btn.cta{background:var(--ink);border-color:var(--ink);color:#fff;flex:1.15;font-weight:600}
 .dock-btn.cta:active{background:#3a3129}
-.order{padding:10px 12px 12px;margin-bottom:10px}
+.order{padding:10px 12px 12px;margin:6px 0 0}
 .avatar{width:30px;height:30px}
 .cust-txt b{font-size:14px}
 .order-text{margin:6px 0 8px;font-size:13px;line-height:1.55}

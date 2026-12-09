@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#fbf7f3">
 <title>指尖小铺 · 美甲屋</title>
-<link rel="stylesheet" href="style.css?v=d9c897b3">
+<link rel="stylesheet" href="style.css?v=dd53310f">
 </head>
 <body>
 
@@ -46,6 +46,17 @@
       <span class="shop-gap" id="shop-gap">还差 50 单</span>
     </div>
 
+    <div class="hand-wrap">
+      <div id="zoombar" class="zoombar hidden">
+        <button id="zoom-out" class="zbtn">‹ 看全手</button>
+        <span id="zoom-label" class="zlabel"></span>
+      </div>
+      <canvas id="hand"></canvas>
+      <canvas id="brushcv" class="brushcv"></canvas>
+    </div>
+
+    <!-- 订单卡放在手下面：手机底部的系统放大条会压住最底一条，
+         放文字和对照图损失最小（工具键挪到顶上去了） -->
     <div id="order-card" class="card order">
       <div class="cust">
         <canvas id="avatar" class="avatar"></canvas>
@@ -64,15 +75,6 @@
     </div>
 
     <div class="free-banner hidden" id="free-banner">自由设计 · 想怎么涂就怎么涂</div>
-
-    <div class="hand-wrap">
-      <div id="zoombar" class="zoombar hidden">
-        <button id="zoom-out" class="zbtn">‹ 看全手</button>
-        <span id="zoom-label" class="zlabel"></span>
-      </div>
-      <canvas id="hand"></canvas>
-      <canvas id="brushcv" class="brushcv"></canvas>
-    </div>
   </section>
 
   <!-- 结算 -->
@@ -175,7 +177,7 @@
   </div>
 </div>
 
-<script src="app.js?v=6b3bd0bf"></script>
+<script src="app.js?v=37296a8f"></script>
 
 <!-- 花钱的确认卡：买色系 / 买装饰 / 升级店面都走这一张 -->
 <!-- 升级动画覆盖层：Canvas 布景 + DOM 标题卡（§4） -->
