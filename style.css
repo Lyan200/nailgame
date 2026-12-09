@@ -229,11 +229,11 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
   animation:sheetIn .22s ease;
 }
 @keyframes sheetIn{from{transform:translate(-50%,36px);opacity:.5}to{transform:translate(-50%,0);opacity:1}}
-.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 8px}
-.sheet-tabs{display:flex;gap:6px}
-.stab{border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 14px;font-size:13px;font-family:inherit;cursor:pointer}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 8px}
+.sheet-tabs{display:flex;gap:5px;flex:none}
+.stab{border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 12px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap}
 .stab.on{background:var(--ink);color:#fff}
-.sheet-done{border:0;background:none;color:var(--rose);font-size:14px;font-family:inherit;padding:6px 4px;cursor:pointer}
+.sheet-done{border:0;background:none;color:var(--rose);font-size:14px;font-family:inherit;padding:6px 2px;cursor:pointer;white-space:nowrap;flex:none}
 .sheet-body{padding:2px 16px 18px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .panel{padding-top:6px}
 #decor-off{margin-top:12px;width:100%;padding:10px;font-size:13px}
@@ -258,8 +258,12 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
   .home-top{padding-top:2px}
   #home h1{font-size:32px;margin:6px 0 8px}
   .home-top .lede{font-size:13px;line-height:1.62}
-  .home-actions{margin-top:12px}
-  #home .home-foot{margin-top:10px}
+  .home-actions{margin-top:8px;gap:8px}
+  #home .home-foot{margin-top:6px}
+  /* 多了「升级店面」一颗键，320×568 上要把它也塞进一屏 */
+  #home .home-hand{margin:8px 0 4px}
+  .shop-up{padding:8px 12px;font-size:12.5px;border-radius:12px}
+  .home-next{font-size:11px}
   #result .primary{
     position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:6;
     box-shadow:0 6px 18px rgba(28,24,21,.16);
@@ -293,6 +297,13 @@ body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 .sw.guide{animation:swGuide 1.2s ease-in-out infinite}
 
 /* ---------- 店铺成长线：顶栏第二行 / 标签 / 四级主题 ---------- */
+/* 窄屏：面板顶栏的四个标签收紧一点，余额和「收起」不换行 */
+@media (max-width:360px){
+  .stab{padding:7px 10px;font-size:12.5px}
+  .sheet-head{gap:6px;padding:12px 12px 8px}
+}
+/* 升级键出现时把「第 N 单」那行让位，320×568 也塞得下 */
+#home.has-up .home-next{display:none}
 .shop-row{display:flex;align-items:center;gap:8px;height:20px;margin:-6px 0 8px;font-size:10.5px;line-height:1}
 .tier-pill{flex:none;background:var(--rose-soft);color:#5c4433;border-radius:999px;padding:2px 8px;line-height:14px;font-weight:600;letter-spacing:.04em}
 .shop-prog{flex:1;height:3px;background:#ece2d8;border-radius:2px;overflow:hidden;min-width:40px}
@@ -318,3 +329,62 @@ body.upgrading{overflow:hidden}
 .up-name{font-family:"Songti SC","Noto Serif SC",Georgia,serif;font-size:34px;font-weight:600;margin:10px 0 12px;color:#2b211b;letter-spacing:.06em}
 .up-sub{font-size:14px;color:#6b5f55;line-height:1.7}
 .up-skip{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:#6b5f55;letter-spacing:.16em;opacity:0;transition:opacity .3s ease}
+
+/* ---------- 花钱：进货、买装饰、升级店面（2026-12-09） ---------- */
+.wallet{font-size:11.5px;color:var(--rose-ink);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;letter-spacing:-.02em}
+.shop-up{
+  width:100%;padding:12px 14px;border-radius:14px;border:1px solid #e3c9a8;
+  background:linear-gradient(180deg,#fdf3e2,#f7e5c8);color:#7a5326;font-family:inherit;
+  font-size:13.5px;font-weight:600;letter-spacing:.02em;cursor:pointer;
+}
+.shop-up:disabled{opacity:.55}
+.shop-up:not(.ready){opacity:.62}
+.toast{
+  position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,8px);
+  z-index:95;max-width:86vw;padding:9px 14px;border-radius:999px;
+  background:rgba(35,30,26,.9);color:#fff;font-size:12.5px;line-height:1.5;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.buy-fam{
+  width:100%;justify-content:center;text-align:center;margin-top:10px;padding:12px 10px;
+  font-size:13px;color:#7a5326;border-color:#e3c9a8;background:#fdf7ee;border-radius:12px;
+}
+.sw.locked{opacity:.85}
+/* 没进货的色号：色点上写价钱，点一下就买这一支 */
+.sw.locked::after{
+  content:attr(data-price);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:8.5px;font-weight:700;color:#2a2420;letter-spacing:-.02em;
+  background:rgba(255,255,255,.62);border-radius:50%;
+}
+.sw.sm.locked::after{font-size:7.5px}
+.sw.locked .sw-tag{display:none}
+.dsh{position:relative}
+.dsh.locked{opacity:.5}
+.dsh.locked span{color:#8a7c6e}
+/* 没进货的形状：右上角标价 */
+.dsh.locked::after{
+  content:attr(data-price);position:absolute;top:-3px;right:-3px;
+  font-size:8px;font-weight:700;color:#7a5326;background:#fdf3e2;
+  border:1px solid #ecd7b4;border-radius:999px;padding:1px 4px;line-height:1.2;
+}
+.chip.fam.locked{opacity:.55}
+.chip.fam.locked::after{content:" " attr(data-price);font-size:10px;opacity:.8}
+.buy-mask{
+  position:fixed;inset:0;z-index:90;background:rgba(28,24,21,.42);
+  display:flex;align-items:center;justify-content:center;padding:22px;
+}
+.buy-card{
+  width:100%;max-width:340px;background:var(--card);border-radius:18px;
+  padding:18px 18px 16px;box-shadow:0 18px 50px rgba(0,0,0,.2);
+}
+.buy-title{font-size:16px;font-weight:700;line-height:1.45}
+.buy-sub{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:6px}
+.buy-row{
+  display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;
+  padding-top:10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);
+}
+.buy-row b{font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+.buy-actions{display:flex;gap:10px;margin-top:14px}
+.buy-actions .ghost,.buy-actions .primary{flex:1}
+.buy-actions .primary:disabled{opacity:.45;cursor:default}

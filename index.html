@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#fbf7f3">
 <title>指尖小铺 · 美甲屋</title>
-<link rel="stylesheet" href="style.css?v=0c974766">
+<link rel="stylesheet" href="style.css?v=eea4bd43">
 </head>
 <body>
 
@@ -24,6 +24,7 @@
     <div class="home-actions">
       <button id="start" class="primary">开始接单</button>
       <div class="home-next" id="home-next"></div>
+      <button id="shop-up" class="shop-up hidden"></button>
       <button id="free" class="ghost wide">随便涂 —— 自己设计</button>
     </div>
 
@@ -118,6 +119,7 @@
       <button class="stab" data-tab="decor">装饰</button>
       <button class="stab" data-tab="hint">提示</button>
     </div>
+    <span class="wallet" id="wallet" title="余额">¥0</span>
     <button id="sheet-done" class="sheet-done">收起</button>
   </div>
   <div class="sheet-body">
@@ -128,6 +130,7 @@
       </div>
       <div id="family-row" class="fam-row"></div>
       <div id="color-row" class="swatches"></div>
+      <p id="color-lock-note" class="decor-lock"></p>
     </div>
     <div class="panel hidden" id="panel-brush">
       <div class="tool-head">
@@ -160,8 +163,21 @@
   </div>
 </div>
 
-<script src="app.js?v=22b6e599"></script>
+<div id="buy-mask" class="buy-mask hidden">
+  <div class="buy-card">
+    <div class="buy-title" id="buy-title"></div>
+    <div class="buy-sub" id="buy-sub"></div>
+    <div class="buy-row"><span>余额</span><b id="buy-balance">¥0</b></div>
+    <div class="buy-actions">
+      <button id="buy-cancel" class="ghost">再想想</button>
+      <button id="buy-ok" class="primary">买</button>
+    </div>
+  </div>
+</div>
 
+<script src="app.js?v=0d9e4d6d"></script>
+
+<!-- 花钱的确认卡：买色系 / 买装饰 / 升级店面都走这一张 -->
 <!-- 升级动画覆盖层：Canvas 布景 + DOM 标题卡（§4） -->
 <div id="upgrade" class="upgrade hidden">
   <canvas id="upgrade-canvas"></canvas>

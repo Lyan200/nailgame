@@ -215,24 +215,39 @@ const DAILY_LINES = [
   "没什么理由，就是想把手指变得好看。",
 ];
 
-/* 装饰解锁：接单模式按级过滤；「随便涂」全开（§2） */
-const SHAPE_UNLOCK = {
-  1: ["crystal", "pearl", "flower", "star"],
-  2: ["dot", "moon", "drop", "shell", "heart", "bow"],
-  3: ["diamond", "square", "triangle", "ring", "snow", "clover", "leaf", "spark"],
-  4: ["crown", "note", "cross"],
+/* ================= 钱：进货与升级（2026-12-09） ================= */
+/* 一开始只有一套起步货：5 个色系 + 象牙白、4 种装饰形状 + 3 种材质，
+   其余色系 / 特殊色 / 装饰形状 / 材质都靠接单赚的钱一件件买回来；
+   店面升级也要付钱——累计单数只决定「什么时候可以升」，不是免费送。 */
+const ECON = {
+  startColors: ["nude", "peach", "coral", "red", "rose"],
+  startSpecials: ["ivory"],
+  startShapes: ["crystal", "pearl", "flower", "star"],
+  startVariants: ["white", "pearl", "gold"],
+  famPrice: { berry: 400, taro: 500, blue: 500, mint: 600, matcha: 600, caramel: 700, champagne: 900, graphite: 1100 },
+  specialPrice: { silver: 300, ink: 300, goldmetal: 400, rosegold: 400 },
+  shapePrice: { crystal: 300, pearl: 300, flower: 350, gold: 400 },
+  shapePriceHigh: { crown: 600, note: 600, cross: 600 },
+  variantPrice: 200,
+  shopCost: { 2: 1500, 3: 6000, 4: 15000 },
 };
-const VARIANT_UNLOCK = {
-  1: ["white", "pearl", "pink", "coral"],
-  2: ["red", "gold", "rosegold"],
-  3: ["blue", "mint", "purple", "black"],
-  4: [],
-};
-function unlockedIds(table, tier) {
-  const out = [];
-  for (let t = 1; t <= Math.min(4, tier); t++) out.push.apply(out, table[t] || []);
-  return out;
+function ownsFamily(key) { return save.colors.indexOf(key) >= 0; }
+function ownsColor(id) {
+  const c = COLOR_MAP[id];
+  if (!c) return false;
+  return c.fam === "special" ? save.specials.indexOf(c.id) >= 0 : ownsFamily(c.fam);
 }
+function ownsShape(id) { return save.shapes.indexOf(id) >= 0; }
+function ownsVariant(id) { return save.variants.indexOf(id) >= 0; }
+function shopTierNow() { return Math.max(1, Math.min(4, save.shop | 0)); }
+function familyPrice(key) { return ECON.famPrice[key] || 0; }
+function specialPrice(id) { return ECON.specialPrice[id] || 0; }
+function shapePrice(id) {
+  if (ECON.shapePriceHigh[id]) return ECON.shapePriceHigh[id];
+  return ECON.shapePrice[(SHAPE_MAP[id] || {}).fam] || 300;
+}
+function nextShopCost() { const t = shopTierNow(); return t >= 4 ? 0 : ECON.shopCost[t + 1]; }
+function canUpgradeShop() { const t = shopTierNow(); return t < 4 && state.level >= SHOP_THRESHOLDS[t - 1]; }
 
 /* 难度档位（§3.1）。from 是「从第几单开始」，含 */
 const TIERS = [
@@ -1541,6 +1556,12 @@ function freshSave() {
     props: [],          // 已解锁小物 id（P1 数据位）
     perfect: 0,         // 完美单数（P2 数据位）
     decor: [],          // 已买布置（P2 数据位）
+    /* 2026-12-09 起：钱能买东西了 */
+    shop: 1,            // 已付钱升到的店面等级（1–4）
+    colors: ECON.startColors.slice(),   // 已买的色系
+    specials: ECON.startSpecials.slice(), // 已买的特殊色
+    shapes: ECON.startShapes.slice(),   // 已买的装饰形状
+    variants: ECON.startVariants.slice(), // 已买的装饰材质
     updated: 0,
   };
 }
@@ -1576,9 +1597,21 @@ function loadSave() {
   if (!save.regular || typeof save.regular !== "object" || Array.isArray(save.regular)) save.regular = {};
   if (typeof save.lastDaily !== "string") save.lastDaily = "";
   save.perfect = Math.max(0, save.perfect | 0);
+  // 老存档没有店面等级：之前是按单数免费升的，按单数补上，不降级
+  if (save.shop === undefined) save.shop = tierOf(save.orders);
+  save.shop = Math.max(1, Math.min(4, save.shop | 0));
+  // 老存档（还没有进货这回事）：按已接单数补送一批色系，别让打了 200 单的人突然只剩 5 个颜色
+  if (!Array.isArray(save.colors) || !save.colors.length) {
+    const gift = Math.min(8, Math.floor(save.orders / 25));
+    const rest = FAMILIES.map((f) => f.key).filter((k) => ECON.startColors.indexOf(k) < 0);
+    save.colors = ECON.startColors.concat(rest.slice(0, gift));
+  }
+  if (!Array.isArray(save.specials) || !save.specials.length) save.specials = ECON.startSpecials.slice();
+  if (!Array.isArray(save.shapes) || !save.shapes.length) save.shapes = ECON.startShapes.slice();
+  if (!Array.isArray(save.variants) || !save.variants.length) save.variants = ECON.startVariants.slice();
   state.level = save.orders;
   state.total = save.wallet;
-  shopTier = tierOf(save.orders);
+  shopTier = save.shop;
 }
 /* 交货即写盘；隐私模式下 localStorage 抛错也不阻断游戏 */
 function writeSave() {
@@ -1588,9 +1621,11 @@ function writeSave() {
   // 多标签页：另一页可能已经往后打了，不能拿旧进度把它的存档盖回去
   let disk = null;
   try { disk = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) {}
-  if (disk && typeof disk === "object") {
-    save.orders = Math.max(save.orders | 0, disk.orders | 0);
+  // 只在「另一页明显更靠后」时才让路：否则会把这一页刚花掉的钱又变回来
+  if (disk && typeof disk === "object" && (disk.orders | 0) > (save.orders | 0)) {
+    save.orders = disk.orders | 0;
     save.wallet = Math.max(save.wallet | 0, disk.wallet | 0);
+    if (disk.shop | 0) save.shop = Math.max(save.shop | 0, disk.shop | 0);
     if (disk.regular && typeof disk.regular === "object") {
       Object.keys(disk.regular).forEach((k) => {
         save.regular[k] = Math.max(save.regular[k] | 0, disk.regular[k] | 0);
@@ -1663,6 +1698,7 @@ function openSheet(tab) {
     if (sw) sw.classList.add("guide");
   }
   if (tab === "hint") renderHintPanel();
+  paintMoney();
   fitHandToSheet();
 }
 
@@ -2123,7 +2159,23 @@ function buildColorUI() {
     b.className = "chip fam";
     b.dataset.id = f.key;
     b.textContent = f.name;
-    b.onclick = () => { colorFam = f.key; renderSwatches(); syncTools(); };
+    const owned = f.key === "special"
+      ? SPECIALS.some((c) => save.specials.indexOf(c.id) >= 0)
+      : ownsFamily(f.key);
+    if (!owned) {
+      b.classList.add("locked");
+      b.dataset.price = "¥" + fmtMoney(familyPrice(f.key));
+      b.title = f.name + "：进货 ¥" + fmtMoney(familyPrice(f.key));
+    }
+    b.onclick = () => {
+      if (f.key === "special" || ownsFamily(f.key)) {
+        colorFam = f.key;
+        renderSwatches();
+        syncTools();
+      } else {
+        buyFamily(f.key);
+      }
+    };
     fr.appendChild(b);
   });
   renderSwatches();
@@ -2132,12 +2184,25 @@ function buildColorUI() {
 function renderSwatches() {
   const cr = $("#color-row");
   cr.innerHTML = "";
+  // 整个色系还没进货：不给一堆灰点，直接给一张「买下这个色系」的卡
+  if (colorFam !== "special" && !ownsFamily(colorFam)) {
+    const fam = FAMILIES.find((x) => x.key === colorFam) || { name: colorFam };
+    const b = document.createElement("button");
+    b.className = "ghost wide buy-fam";
+    b.textContent = "买下「" + fam.name + "」8 个色号 · ¥" + fmtMoney(familyPrice(colorFam));
+    b.onclick = () => buyFamily(colorFam);
+    cr.appendChild(b);
+    paintLockNote();
+    syncTools();
+    return;
+  }
   colorsInFam(colorFam).forEach((c) => {
+    const owned = ownsColor(c.id);
     const b = document.createElement("button");
     b.className = "sw";
     b.dataset.id = c.id;
     b.style.background = c.hex;
-    b.title = c.name;
+    b.title = owned ? c.name : c.name + "：进货 ¥" + fmtMoney(specialPrice(c.id));
     // 「玫瑰·柔」的「柔」：色点不再是 109 个没字的小圆，40+ 也不用凭深浅猜
     const fam = FAMILIES.find((x) => x.key === c.fam);
     const tag = fam ? SHADE_TAGS[parseInt(c.id.slice(fam.key.length), 10) - 1] : "";
@@ -2147,6 +2212,13 @@ function renderSwatches() {
       sp.textContent = tag;
       sp.style.color = isDarkBg(c.hex) ? "#fff" : "#2a2420";
       b.appendChild(sp);
+    }
+    if (!owned) {
+      b.classList.add("locked");
+      b.dataset.price = "¥" + fmtMoney(specialPrice(c.id));
+      b.onclick = () => buySpecial(c.id);
+      cr.appendChild(b);
+      return;
     }
     b.onclick = () => {
       brush.color = c.id;
@@ -2163,7 +2235,18 @@ function renderSwatches() {
     };
     cr.appendChild(b);
   });
+  paintLockNote();
   syncTools();
+}
+
+function paintLockNote() {
+  const note = $("#color-lock-note");
+  if (!note) return;
+  const fams = FAMILIES.filter((f) => !ownsFamily(f.key)).length;
+  const sps = SPECIALS.filter((c) => save.specials.indexOf(c.id) < 0).length;
+  note.textContent = fams || sps
+    ? "还有 " + fams + " 个色系、" + sps + " 支特殊色没进货（点灰的色系直接买）"
+    : "";
 }
 
 /* ---------- 231 种装饰：先选形状，再选材质，点甲面摆放 ---------- */
@@ -2181,7 +2264,14 @@ function buildDecorUI() {
     nm.textContent = sh.name;
     el.appendChild(cv);
     el.appendChild(nm);
+    const held = ownsShape(sh.id);
+    if (!held) {
+      el.classList.add("locked");
+      el.dataset.price = "¥" + fmtMoney(shapePrice(sh.id));
+      el.title = sh.name + "：进货 ¥" + fmtMoney(shapePrice(sh.id));
+    }
     el.onclick = () => {
+      if (!ownsShape(sh.id)) { buyShape(sh.id); return; }
       decorShape = decorShape === sh.id ? null : sh.id;
       syncTools();
       closeSheet();
@@ -2196,8 +2286,17 @@ function buildDecorUI() {
     b.className = "sw sm";
     b.dataset.id = v.id;
     b.style.background = `linear-gradient(135deg, ${v.hex}, ${v.hex2})`;
-    b.title = v.name;
-    b.onclick = () => { decorVariant = v.id; syncTools(); closeSheet(); };
+    b.title = ownsVariant(v.id) ? v.name : v.name + "：进货 ¥" + fmtMoney(ECON.variantPrice);
+    if (!ownsVariant(v.id)) {
+      b.classList.add("locked");
+      b.dataset.price = "¥" + fmtMoney(ECON.variantPrice);
+    }
+    b.onclick = () => {
+      if (!ownsVariant(v.id)) { buyVariant(v.id); return; }
+      decorVariant = v.id;
+      syncTools();
+      closeSheet();
+    };
     vr.appendChild(b);
   });
 }
@@ -2714,12 +2813,14 @@ function pickOther(list, exclude) {
 }
 
 /* 订单颜色池：排除特殊色、「雪/雾」阶（lv0）、明度 <0.30 太深的色；
+   只从「已经买回来的色系」里点单，没买到的颜色客人不会要。
    裸色系第 5 单（level 4）起才进池，且不要和肤色明度差 <0.18 的浅裸色 */
 const SKIN_L = rgb2hsl(248, 216, 196).l;
 function orderPool(level, cap) {
   const c0 = cap || Math.min(4, 1 + Math.floor(level / 2));
   return COLORS.filter((c) => {
     if (c.fam === "special" || c.lv < 0) return false;
+    if (!ownsFamily(c.fam)) return false;
     if (c.lv === 0 || c.lv > c0) return false;
     const { r, g, b } = hexToRgb(c.hex);
     const L = rgb2hsl(r, g, b).l;
@@ -2727,6 +2828,21 @@ function orderPool(level, cap) {
     if (c.fam === "nude" && (level < 4 || Math.abs(L - SKIN_L) < 0.18)) return false;
     return true;
   });
+}
+
+/* 脚本单里写死的色号如果还没买，退到「同明度里已买的任意色」，
+   保证第 1–10 单永远做得出来（客人的要求不能要玩家买不到的颜色） */
+function pickOwnedColor(ids, lv) {
+  return pick(ownedPool(ids, lv));
+}
+/* 一组候选色号里，只留已买的；不够两只就按同明度补，保证「换一支色」的订单做得出来 */
+function ownedPool(ids, lv) {
+  const ok = ids.filter(ownsColor);
+  if (ok.length >= 2) return ok;
+  const owned = COLORS.filter((c) => c.fam !== "special" && ownsFamily(c.fam));
+  const sameLv = lv ? owned.filter((c) => c.lv === lv) : [];
+  const extra = (sameLv.length >= 2 ? sameLv : owned).map((c) => c.id);
+  return Array.from(new Set(ok.concat(extra)));
 }
 
 /* 每一单返回 { name, design }；正文和台词在 makeOrder 里统一生成 */
@@ -2745,13 +2861,13 @@ const ORDER_SCRIPTS = [
   },
   // 3 圆圆：渐变，教软边晕染
   () => {
-    const base = pick(["rose4", "berry4", "coral4"]);
+    const base = pickOwnedColor(["rose4", "berry4", "coral4"], 4);
     const design = Array.from({ length: 5 }, () => cell(base, "ombre"));
     return { name: "圆圆", design };
   },
   // 4 南南：小指换一支异色系同阶，教逐只换色
   () => {
-    const pool = ["graphite4", "blue4", "taro4"];
+    const pool = ownedPool(["graphite4", "blue4", "taro4"], 4);
     const base = pick(pool);
     const accent = pickOther(pool, base);
     const design = Array.from({ length: 5 }, () => cell(base, "solid"));
@@ -2760,7 +2876,7 @@ const ORDER_SCRIPTS = [
   },
   // 5 小满：无名指换色 + 1 颗水钻，第一种装饰
   () => {
-    const pool = ["champagne5", "nude5", "rose5"];
+    const pool = ownedPool(["champagne5", "nude5", "rose5"], 3);
     const base = pick(pool);
     const accent = pickOther(pool, base);
     const design = Array.from({ length: 5 }, () => cell(base, "solid"));
@@ -2769,7 +2885,7 @@ const ORDER_SCRIPTS = [
   },
   // 6 露姐：拇指+小指纯色，食指/中指/无名指法式；无名指换色 + 3 颗珍珠
   () => {
-    const pool = ["red6", "berry6", "caramel6"];
+    const pool = ownedPool(["red6", "berry6", "caramel6"], 4);
     const base = pick(pool);
     const accent = pickOther(pool, base);
     const design = [];
@@ -2782,7 +2898,7 @@ const ORDER_SCRIPTS = [
   },
   // 7 Lily：食/中/无细闪，拇/小纯色；小指换色；拇指 3 片金饰
   () => {
-    const pool = ["graphite7", "taro4"];
+    const pool = ownedPool(["graphite7", "taro4"], 4);
     const base = pick(pool);
     const accent = pickOther(pool, base);
     const design = [];
@@ -2795,7 +2911,7 @@ const ORDER_SCRIPTS = [
   },
   // 8 阿紫：拇/食/中/无渐变、小指纯色；小指换色；无名指 1 朵小花
   () => {
-    const pool = ["blue4", "mint4", "matcha4"];
+    const pool = ownedPool(["blue4", "mint4", "matcha4"], 4);
     const base = pick(pool);
     const accent = pickOther(pool, base);
     const design = [];
@@ -2809,7 +2925,7 @@ const ORDER_SCRIPTS = [
   // 9 复习：婉/浓 里随机 2–3 支、单一样式，无名指换色 + 1 种装饰
   () => {
     const pool = [];
-    FAMILIES.forEach((f) => { pool.push(f.key + 5, f.key + 6); });
+    FAMILIES.forEach((f) => { if (ownsFamily(f.key)) pool.push(f.key + 5, f.key + 6); });
     const colors = [];
     while (colors.length < 3) {
       const c = pick(pool);
@@ -2865,7 +2981,7 @@ function pickAccent(pool, base, nearP, excludeIds) {
 }
 
 function pickCustomer(orderNo) {
-  const tier = tierOf(orderNo);
+  const tier = shopTierNow();
   return pick(TIER_CUSTOMERS[tier - 1]);
 }
 
@@ -2949,7 +3065,11 @@ function makeDaily(orderNo) {
     const tgt = targets.find((i) => o.design[i].decor === "none");
     if (tgt !== undefined) o.design[tgt].decor = pick(["crystal", "pearl", "flower", "gold"]);
   }
-  if (seed % 2 === 0) o.design[4].color = pick(SPECIALS).id; // 特殊色只在限定单出现
+  if (seed % 2 === 0) {
+    // 特殊色也只在买了之后才可能出现
+    const sp = SPECIALS.filter((c) => c.id !== "ivory" && save.specials.indexOf(c.id) >= 0);
+    if (sp.length) o.design[4].color = pick(sp).id;
+  }
   o.name = DAILY_NAMES[seed % DAILY_NAMES.length];
   o.line = DAILY_LINES[seed % DAILY_LINES.length];
   normalizeDesign(o.design);
@@ -3039,11 +3159,154 @@ function describe(design) {
 
 function fmtMoney(n) { return Number(n || 0).toLocaleString("en-US"); }
 
+/* ================= 花钱 ================= */
+function paintMoney() {
+  const m = $("#money");
+  if (m) m.textContent = "¥" + fmtMoney(state.total);
+  const w = $("#wallet");
+  if (w) { w.textContent = "¥" + fmtMoney(state.total); w.title = "余额 ¥" + fmtMoney(state.total); }
+  const b = $("#buy-balance");
+  if (b) b.textContent = "¥" + fmtMoney(state.total);
+}
+
+function spend(price) {
+  if (state.total < price) return false;
+  state.total -= price;
+  save.wallet = state.total;
+  writeSave();
+  paintMoney();
+  return true;
+}
+
+let buyPending = null;
+function askBuy(title, sub, price, onOk) {
+  buyPending = { price, onOk };
+  const t = $("#buy-title"), s = $("#buy-sub"), ok = $("#buy-ok");
+  if (!t || !ok) { buyPending = null; return; } // 没有弹窗就别成交，绝不能绕过扣钱
+  t.textContent = title;
+  s.textContent = sub;
+  paintMoney();
+  const enough = state.total >= price;
+  ok.disabled = !enough;
+  ok.textContent = enough ? "买 · ¥" + fmtMoney(price) : "还差 ¥" + fmtMoney(price - state.total);
+  $("#buy-mask").classList.remove("hidden");
+}
+function closeBuy() {
+  buyPending = null;
+  const m = $("#buy-mask");
+  if (m) m.classList.add("hidden");
+}
+function initBuyUI() {
+  const cancel = $("#buy-cancel"), ok = $("#buy-ok"), mask = $("#buy-mask");
+  if (mask) mask.onclick = (e) => { if (e.target === mask) closeBuy(); };
+  if (cancel) cancel.onclick = closeBuy;
+  if (ok) ok.onclick = () => {
+    const b = buyPending;
+    if (!b || state.total < b.price) return;
+    if (!spend(b.price)) return;
+    closeBuy();
+    b.onOk();
+  };
+  const su = $("#shop-up");
+  if (su) su.onclick = () => tryUpgradeShop();
+}
+
+function famName(key) { const f = FAMILIES.find((x) => x.key === key); return f ? f.name : key; }
+
+function buyFamily(key) {
+  if (ownsFamily(key)) return;
+  const price = familyPrice(key);
+  askBuy("进货：买下「" + famName(key) + "」色系", "8 个色号一起上架，之后客人会点这个颜色",
+    price, () => {
+      save.colors.push(key);
+      colorFam = key;
+      writeSave();
+      buildColorUI();
+      syncTools();
+    });
+}
+function buySpecial(id) {
+  if (save.specials.indexOf(id) >= 0) return;
+  const c = COLOR_MAP[id];
+  const price = specialPrice(id);
+  askBuy("进货：「" + c.name + "」", "特殊色，法式白边之外的少数几支",
+    price, () => {
+      save.specials.push(id);
+      writeSave();
+      renderSwatches();
+      syncTools();
+    });
+}
+function buyShape(id) {
+  if (ownsShape(id)) return;
+  const sh = SHAPE_MAP[id];
+  const price = shapePrice(id);
+  askBuy("进货：「" + sh.name + "」装饰", "一种形状，配任何已买的材质都能用",
+    price, () => {
+      save.shapes.push(id);
+      writeSave();
+      buildDecorUI();
+      applyDecorUnlocks();
+      syncTools();
+    });
+}
+function buyVariant(id) {
+  if (ownsVariant(id)) return;
+  const v = VARIANT_MAP[id];
+  const price = ECON.variantPrice;
+  askBuy("进货：「" + v.name + "」材质", "所有已买的形状都能换成这个颜色",
+    price, () => {
+      save.variants.push(id);
+      writeSave();
+      buildDecorUI();
+      applyDecorUnlocks();
+      syncTools();
+    });
+}
+
+/* 店面升级：单数够了才「可以」升，钱要另付 */
+function tryUpgradeShop() {
+  const t = shopTierNow();
+  if (t >= 4) return;
+  if (!canUpgradeShop()) {
+    const need = SHOP_THRESHOLDS[t - 1] - state.level;
+    toast("再接 " + need + " 单，就能把摊子升级成" + SHOP_NAMES[t] + "了");
+    return;
+  }
+  const cost = nextShopCost();
+  askBuy("装修升级：「" + SHOP_NAMES[t] + "」", "接满 " + fmtMoney(SHOP_THRESHOLDS[t - 1]) + " 单才有资格，装修另付 ¥" + fmtMoney(cost),
+    cost, () => {
+      save.shop = t + 1;
+      save.upgradeSeen = Math.max(save.upgradeSeen, t + 1);
+      save.pendingUpgrade = 0;
+      writeSave();
+      refreshHome();
+      paintTopBar();
+      playUpgrade(t + 1, () => { refreshHome(); show("home"); });
+    });
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  let el = $("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("on"), 2200);
+}
+
 /* 顶栏第二行：等级胶囊 + 升级进度 + 还差几单（§8.1，高度 ≤22px） */
 function paintTopBar() {
   const orders = state.level;
-  const tier = tierOf(orders);
+  const tier = shopTierNow();
   shopTier = tier;
+  paintMoney();
   const pill = $("#tier-pill"), gap = $("#shop-gap"), prog = $("#shop-prog"), fill = $("#shop-fill");
   if (!pill) return;
   pill.textContent = SHOP_SHORT[tier - 1];
@@ -3059,34 +3322,33 @@ function paintTopBar() {
     prog.classList.remove("hidden");
     if (fill) fill.style.width = (p * 100).toFixed(1) + "%";
     const left = end - orders;
-    gap.textContent = left === 1 ? "还差 1 单，门面看好了" : "还差 " + left + " 单";
+    gap.textContent = left <= 0 ? "够格升级，回首页装修" : left === 1 ? "还差 1 单，门面看好了" : "还差 " + left + " 单";
   }
 }
 
-/* 接单模式按等级过滤装饰；「随便涂」全开（§2） */
+/* 装饰按「买没买」开，不按等级送；封层 / 拉线笔仍随店面等级走 */
 function applyDecorUnlocks() {
-  const tier = tierOf(state.level);
-  const free = state.free;
-  const shp = free ? null : unlockedIds(SHAPE_UNLOCK, tier);
-  const vrt = free ? null : unlockedIds(VARIANT_UNLOCK, tier);
   $$("#shape-row .dsh").forEach((el) => {
-    el.classList.toggle("hidden", !!shp && shp.indexOf(el.dataset.id) < 0);
+    el.classList.toggle("locked", !ownsShape(el.dataset.id));
   });
   $$("#variant-row .sw").forEach((el) => {
-    el.classList.toggle("hidden", !!vrt && vrt.indexOf(el.dataset.id) < 0);
+    el.classList.toggle("locked", !ownsVariant(el.dataset.id));
   });
-  if (shp && decorShape && shp.indexOf(decorShape) < 0) decorShape = null;
-  if (vrt && vrt.indexOf(decorVariant) < 0) decorVariant = vrt[0] || "white";
+  if (decorShape && !ownsShape(decorShape)) decorShape = null;
+  if (!ownsVariant(decorVariant)) {
+    const first = VARIANTS.find((v) => ownsVariant(v.id));
+    decorVariant = first ? first.id : "white";
+  }
   const note = $("#decor-lock-note");
   if (note) {
-    const n = !free && tier < 4 ? (SHAPE_UNLOCK[tier + 1] || []).length + (VARIANT_UNLOCK[tier + 1] || []).length : 0;
-    note.textContent = n ? "还有 " + n + " 种装饰，等店面升级后解锁" : "";
+    const n = SHAPES.filter((s) => !ownsShape(s.id)).length + VARIANTS.filter((v) => !ownsVariant(v.id)).length;
+    note.textContent = n ? "还有 " + n + " 种装饰没进货，点灰的就能买" : "";
   }
-  // 封层（L2）/ 拉线笔（L3）按等级出现
+  // 封层（L2）/ 拉线笔（L3）随店面升级开放
   const tc = $("#topcoat");
-  if (tc) tc.classList.toggle("hidden", tier < 2 || free);
+  if (tc) tc.classList.toggle("hidden", shopTierNow() < 2);
   const lb = document.querySelector('#brush-row .chip[data-id="line"]');
-  if (lb) lb.classList.toggle("hidden", tier < 3);
+  if (lb) lb.classList.toggle("hidden", shopTierNow() < 3);
 }
 
 function startOrder() {
@@ -3338,7 +3600,7 @@ function deliver() {
   const pts = diag.reduce((a, g) => a + g.pts, 0);
   const stars = pts >= 15 ? 3 : pts >= 11 ? 2 : pts >= 6 ? 1 : 0;
   const orderNo = state.level + 1;
-  const tierBefore = tierOf(state.level); // 这一单按其接单时的店铺等级结算，交完这单才升级
+  const tierBefore = shopTierNow(); // 这一单按店铺现在的等级结算
   const kind = state.order.kind || "normal";
 
   let money = TIER_MONEY[tierBefore - 1][stars];
@@ -3346,6 +3608,7 @@ function deliver() {
   if (kind === "daily") { money *= 2; bonusTag = "今日限定 +100%"; }
   else if (kind === "regular") { money = Math.round((money * 1.2) / 10) * 10; bonusTag = "回头客 +20%"; }
   state.total += money;
+  save.wallet = state.total;
 
   const note = {
     3: "分毫不差。她把两只手翻来覆去看了三遍，拍照发了朋友圈。",
@@ -3357,7 +3620,7 @@ function deliver() {
   if (guideStep() === 2 && state.level === 0) setGuideStep(3);
 
   $("#stars").textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
-  $("#res-money").textContent = "收入 ¥" + fmtMoney(money);
+  $("#res-money").textContent = "收入 ¥" + fmtMoney(money) + " · 余额 ¥" + fmtMoney(state.total);
   $("#res-note").textContent = note;
   const tagEl = $("#res-tag");
   if (tagEl) {
@@ -3389,8 +3652,15 @@ function deliver() {
 
   // 累计单数 +1，订单索引同步；存档以 orders 为唯一真相
   state.level += 1;
-  const newTier = tierOf(state.level);
-  if (newTier > save.upgradeSeen) save.pendingUpgrade = newTier;
+  // 单数够了 = 「能升」；装修钱要回首页自己付
+  const canUpNow = canUpgradeShop();
+  if (canUpNow) {
+    bonusTag = (bonusTag ? bonusTag + " · " : "") + "店面可以升级了";
+    if (tagEl) {
+      tagEl.textContent = bonusTag;
+      tagEl.classList.remove("hidden");
+    }
+  }
 
   const baseName = (COLOR_MAP[state.order.design[0].color] || {}).name || "";
   save.lastOrders.unshift({ name: state.order.name, base: baseName });
@@ -3399,8 +3669,7 @@ function deliver() {
   save.regular[state.order.name] = (save.regular[state.order.name] || 0) + 1;
   writeSave();
 
-  const upgrading = save.pendingUpgrade && save.pendingUpgrade > save.upgradeSeen;
-  if (state.order.kind === "landmark" || upgrading) {
+  if (state.order.kind === "landmark") {
     const where = tierBefore === 1 ? "摊上" : tierBefore === 2 ? "店里" : "商场里";
     $("#res-kicker").textContent = `第 ${orderNo} 单 · 最后一位${where}的客人`;
     $("#next").textContent = "开门";
@@ -4385,6 +4654,7 @@ function boot() {
   paintTopBar();
   buildTools();
   applyDecorUnlocks();
+  initBuyUI();
   syncTools();
   /* 直接打开 play / free 的入口（调试与分享用） */
   if (location.hash === "#play") startOrder();
@@ -4410,7 +4680,7 @@ window.addEventListener("resize", () => {
 
 function refreshHome() {
   const orders = state.level;
-  const tier = tierOf(orders);
+  const tier = shopTierNow();
   shopTier = tier;
   document.body.dataset.shop = String(tier);
   const k = $("#home-kicker"), h = $("#home-title"), l = $("#home-lede");
@@ -4423,17 +4693,47 @@ function refreshHome() {
   }
   const best = $("#best");
   if (best) {
-    if (tier === 1) best.textContent = orders > 0 ? "已接 " + fmtMoney(orders) + " 单 · 营业额 ¥" + fmtMoney(state.total) : "今天还没开门";
-    else if (tier < 4) best.textContent = SHOP_SHORT[tier - 1] + " · 已接 " + fmtMoney(orders) + " 单 · 还差 " + (SHOP_THRESHOLDS[tier - 1] - orders) + " 单";
-    else {
+    if (tier >= 4) {
       const stars = Math.min(5, Math.max(1, Math.floor((orders - SHOP_THRESHOLDS[2]) / 50)));
       best.textContent = "工作室 · 共 " + fmtMoney(orders) + " 单 · 口碑 " + "★".repeat(stars) + "☆".repeat(5 - stars);
+    } else {
+      const left = SHOP_THRESHOLDS[tier - 1] - orders;
+      const head = tier === 1
+        ? (orders > 0 ? "已接 " + fmtMoney(orders) + " 单" : "今天还没开门")
+        : SHOP_SHORT[tier - 1] + " · 已接 " + fmtMoney(orders) + " 单";
+      const tail = left > 0 ? "还差 " + left + " 单才够格升级" : "够格升级了";
+      best.textContent = head + " · " + tail;
     }
   }
   const st = $("#start");
   if (st) st.textContent = orders > 0 ? "继续接单" : "开始接单";
   const nx = $("#home-next");
-  if (nx) nx.textContent = orders > 0 ? "第 " + (orders + 1) + " 单" : "";
+  if (nx) {
+    const left = tier < 4 ? SHOP_THRESHOLDS[tier - 1] - orders : 0;
+    nx.textContent = orders > 0
+      ? "第 " + (orders + 1) + " 单" + (tier < 4 && left > 0 ? " · 再接 " + left + " 单可升级店面" : "")
+      : "";
+  }
+
+  // 升级店面：只有单数够格了才亮出来，平时不占主页的位置
+  const su = $("#shop-up");
+  const up = tier < 4 && canUpgradeShop();
+  if (su) {
+    if (!up) {
+      su.classList.add("hidden");
+      su.classList.remove("ready");
+    } else {
+      const cost = nextShopCost();
+      su.classList.remove("hidden");
+      su.classList.add("ready");
+      su.textContent = state.total >= cost
+        ? "装修升级 · 升级成「" + SHOP_NAMES[tier] + "」· ¥" + fmtMoney(cost)
+        : "升级成「" + SHOP_NAMES[tier] + "」· 还差 ¥" + fmtMoney(cost - state.total);
+    }
+  }
+  const home = $("#home");
+  if (home) home.classList.toggle("has-up", !!up);
+  paintMoney();
 }
 
 boot();
