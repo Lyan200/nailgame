@@ -81,6 +81,8 @@ h1{
 .hand-wrap{display:flex;justify-content:center;margin:2px 0 10px;position:relative;transform-origin:50% 0;transition:transform .18s ease-out}
 /* 面板盖住甲面时由 JS 量出位移/缩放（fitHandToSheet），这里只管过渡 */
 body.sheet-open .hand-wrap{will-change:transform}
+/* 放大涂时给底部留出工具条的高度（配合 zoomGo 里的滚动），甲尖不会被「提示」键压住 */
+body.zooming .page{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 .hand-wrap canvas{touch-action:none;cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='30' viewBox='0 0 24 30'><rect x='10.2' y='0' width='3.6' height='11' rx='1.2' fill='%231c1815'/><rect x='9.6' y='10.4' width='4.8' height='3.2' rx='1' fill='%23c9a05e'/><path d='M6.5 13.6h11l-1.6 5.4a4 4 0 0 1-7.8 0z' fill='%23b0566a'/><circle cx='12' cy='22.6' r='2.6' fill='%23f7e9ea'/></svg>") 12 26, crosshair;user-select:none;-webkit-user-select:none}
 /* 甲油刷覆盖层：只显示，不接事件、不进判定/存档 */
 .brushcv{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
@@ -117,7 +119,7 @@ body.sheet-open .hand-wrap{will-change:transform}
 .tool-cur{font-size:11px;color:#6b5f55}
 .tool-label{flex:none;width:32px;font-size:11.5px;color:#6b5f55;padding-top:9px;letter-spacing:.1em}
 .tool-row.col .tool-label{padding-top:2px;width:auto}
-.swatches{display:grid;grid-template-columns:repeat(auto-fill,30px);gap:8px;padding-top:8px}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,34px);gap:8px;padding-top:8px}
 .fam-row{display:flex;gap:6px;overflow-x:auto;padding-top:7px;scrollbar-width:none}
 .fam-row::-webkit-scrollbar{display:none}
 .fam-row .chip{flex:none;padding:5px 10px;font-size:12px}
@@ -132,12 +134,19 @@ body.sheet-open .hand-wrap{will-change:transform}
 .dsh.on{background:var(--rose-soft);border-color:#e6c2c9;box-shadow:0 0 0 1px #e6c2c9}
 .dsh canvas{display:block}
 .variant-row{display:flex;flex-wrap:wrap;gap:7px;padding-top:8px}
-.sw.sm{width:24px;height:24px;border-width:2px}
 .sw{
-  width:30px;height:30px;border-radius:50%;border:2px solid #fff;cursor:pointer;padding:0;
+  width:34px;height:34px;border-radius:50%;border:2px solid #fff;cursor:pointer;padding:0;
   box-shadow:0 0 0 1px var(--line);position:relative;
 }
 .sw.on{box-shadow:0 0 0 2px var(--ink)}
+/* 色阶名（雪/雾/柔/中…）：色点里唯一的文字，靠它分得清相邻两阶 */
+.sw-tag{
+  position:absolute;left:0;right:0;bottom:2px;text-align:center;
+  font-size:9px;line-height:1;letter-spacing:.02em;font-weight:600;
+  pointer-events:none;text-shadow:0 1px 1px rgba(0,0,0,.06);
+}
+.sw.sm{width:26px;height:26px;border-width:2px}
+.sw.sm .sw-tag{font-size:8px;bottom:1px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{
   border:1px solid var(--line);background:#fff;color:#5d534a;border-radius:11px;
@@ -243,6 +252,19 @@ body.sheet-open .hand-wrap{will-change:transform}
 @media (max-width:340px){#undo,#clear{font-size:0;padding:11px 0}#undo::after{content:"撤";font-size:11px}#clear::after{content:"重";font-size:11px}}
 @media (max-width:380px){.dock{gap:4px;padding-left:8px;padding-right:8px}}
 @media (min-width:360px){.dock-btn{min-width:44px}}
+
+/* 矮屏：封面收紧，主键留在第一屏；结算页主键吸底，不用滚也能点 */
+@media (max-height:760px){
+  .home-top{padding-top:2px}
+  #home h1{font-size:32px;margin:6px 0 8px}
+  .home-top .lede{font-size:13px;line-height:1.62}
+  .home-actions{margin-top:12px}
+  #home .home-foot{margin-top:10px}
+  #result .primary{
+    position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:6;
+    box-shadow:0 6px 18px rgba(28,24,21,.16);
+  }
+}
 
 /* ---------- v1 收尾：客人台词 / 提示分层 / 首单引导 ---------- */
 .cust-line{

@@ -315,11 +315,23 @@ function zoomGo(d) {
     zoom.tk = k;
     zoom.tpx = mx * 2 >= IMG_W ? IMG_W / 2 : Math.min(Math.max(n.cx, mx), IMG_W - mx);
     zoom.tpy = my * 2 >= IMG_H ? IMG_H / 2 : Math.min(Math.max(n.cy, my), IMG_H - my);
+    // 放大后把画布整体挪到工具条上方：矮屏（320×568）整只甲比工具条还靠下，
+    // 甲尖那一截会点在「提示」键上。留出底部空间再滚一屏。
+    document.body.classList.add("zooming");
+    requestAnimationFrame(() => {
+      const wrap = document.querySelector(".hand-wrap");
+      const dock = $("#dock");
+      if (!wrap || !dock) return;
+      const dh = dock.offsetHeight + 10;
+      const over = wrap.getBoundingClientRect().bottom - (window.innerHeight - dh);
+      if (over > 0) window.scrollBy({ top: over, behavior: "smooth" });
+    });
   } else {
     zoom.d = -1;
     zoom.tk = 1;                 // k=1 时中心点不起作用，画面自然回到全手
     zoom.tpx = IMG_W / 2;
     zoom.tpy = IMG_H / 2;
+    document.body.classList.remove("zooming");
   }
   zoomSyncBar();
   if (!zoom.raf) zoom.raf = requestAnimationFrame(zoomTick);
@@ -330,6 +342,7 @@ function zoomReset() {
   zoom.k = zoom.tk = 1;
   zoom.px = zoom.tpx = IMG_W / 2;
   zoom.py = zoom.tpy = IMG_H / 2;
+  document.body.classList.remove("zooming");
   if (zoom.raf) { cancelAnimationFrame(zoom.raf); zoom.raf = 0; }
   zoomSyncBar();
 }
@@ -377,6 +390,12 @@ function hexToRgb(h) {
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
   const n = parseInt(h, 16);
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+/* 底色够不够深：深底上的档名用白字，浅底用深字（WCAG 相对亮度） */
+function isDarkBg(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) < 0.42;
 }
 function shade(hex, amt) {
   const { r, g, b } = hexToRgb(hex);
@@ -1553,6 +1572,10 @@ function loadSave() {
   if (!Array.isArray(save.lastOrders)) save.lastOrders = [];
   if (!Array.isArray(save.props)) save.props = [];
   if (!Array.isArray(save.decor)) save.decor = [];
+  // 坏档兜底：regular 被写成 null / 数组时，交货处会读属性直接抛错，玩家卡死在交货
+  if (!save.regular || typeof save.regular !== "object" || Array.isArray(save.regular)) save.regular = {};
+  if (typeof save.lastDaily !== "string") save.lastDaily = "";
+  save.perfect = Math.max(0, save.perfect | 0);
   state.level = save.orders;
   state.total = save.wallet;
   shopTier = tierOf(save.orders);
@@ -1562,9 +1585,30 @@ function writeSave() {
   if (!save) return;
   save.orders = state.level;
   save.wallet = state.total;
+  // 多标签页：另一页可能已经往后打了，不能拿旧进度把它的存档盖回去
+  let disk = null;
+  try { disk = JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); } catch (e) {}
+  if (disk && typeof disk === "object") {
+    save.orders = Math.max(save.orders | 0, disk.orders | 0);
+    save.wallet = Math.max(save.wallet | 0, disk.wallet | 0);
+    if (disk.regular && typeof disk.regular === "object") {
+      Object.keys(disk.regular).forEach((k) => {
+        save.regular[k] = Math.max(save.regular[k] | 0, disk.regular[k] | 0);
+      });
+    }
+  }
   save.updated = Date.now();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
 }
+
+// 另一个标签页交货后，这一页的封面 / 顶栏跟着更新，而不是继续显示旧进度
+window.addEventListener("storage", (e) => {
+  if (e.key !== SAVE_KEY) return;
+  if (state.screen === "play") return; // 涂到一半不打断；交货写盘时会取两边较大的单数
+  loadSave();
+  if (state.screen === "home") { refreshHome(); drawHand($("#home-hand"), coverDesign(), { width: homeWidth() }); }
+  else if (state.screen === "result") { paintTopBar(); }
+});
 
 /* 封面上那只手：先做好一套样板甲，比空白好看 */
 function coverDesign() {
@@ -1911,7 +1955,17 @@ function drawTargetGhost(ctx, d) {
 function homeWidth() {
   const el = document.querySelector(".home-hand");
   const w = el ? el.clientWidth : 0;
-  return Math.round(Math.max(240, Math.min(320, w || 300)));
+  let width = Math.round(Math.max(240, Math.min(320, w || 300)));
+  // 矮屏（320×568 / 360×640 / 375×667）封面手图按剩余高度反算宽度，
+  // 保证「开始接单」第一屏就能看见——原来固定 300 宽、高 494，把主键顶到 659
+  const vh = window.innerHeight || 800;
+  if (vh < 760) {
+    const roomH = Math.max(120, vh - 430);
+    const fitW = Math.floor(roomH * IMG_W / IMG_H);
+    const minW = vh < 600 ? 150 : 200;
+    width = Math.max(minW, Math.min(width, fitW));
+  }
+  return width;
 }
 
 let handW = 340;
@@ -2084,8 +2138,20 @@ function renderSwatches() {
     b.dataset.id = c.id;
     b.style.background = c.hex;
     b.title = c.name;
+    // 「玫瑰·柔」的「柔」：色点不再是 109 个没字的小圆，40+ 也不用凭深浅猜
+    const fam = FAMILIES.find((x) => x.key === c.fam);
+    const tag = fam ? SHADE_TAGS[parseInt(c.id.slice(fam.key.length), 10) - 1] : "";
+    if (tag) {
+      const sp = document.createElement("span");
+      sp.className = "sw-tag";
+      sp.textContent = tag;
+      sp.style.color = isDarkBg(c.hex) ? "#fff" : "#2a2420";
+      b.appendChild(sp);
+    }
     b.onclick = () => {
       brush.color = c.id;
+      // 选颜色 = 回到涂色：装饰模式必须先退出，否则下一笔拖过去会又放一颗装饰
+      decorShape = null;
       // 只有橡皮时选颜色才切回实色笔；软边 / 闪粉保留笔型
       if (brush.mode === "eraser") setBrush("mid");
       // 首单第②步：选中正确色号即完成引导
@@ -2197,6 +2263,7 @@ function toImage(ev) {
 }
 
 let live = null; // {op, last, d}
+let livePointer = null; // 这一笔是哪根手指画的；别的手指不能改它，也不能替它抬手
 let tapInfo = null; // 这一次按下是不是「轻点」：没怎么动就抬手 = 放大这只甲
 
 function beginStroke(ev) {
@@ -2280,7 +2347,8 @@ function endStroke() {
   // 记下整笔里程，重放时才能把收笔收窄算对
   const op = live.op;
   // 轻点一下指甲 = 放大这一只，不是画点：把这一下留下的点撤掉，再从干净画面放大
-  if (tapInfo && tapInfo.moved < 10 && Date.now() - tapInfo.t < 500
+  // 阈值 18 图像 px（约 7 CSS px）：原来 10 图像 px 太紧，手一抖就变成「画了一小笔」而不是放大
+  if (tapInfo && tapInfo.moved < 18 && Date.now() - tapInfo.t < 500
       && op.type === "stroke" && op.nail >= 0) {
     const d = op.nail;
     tapInfo = null;
@@ -2312,6 +2380,8 @@ function endStroke() {
 }
 
 handCanvas.addEventListener("pointerdown", (ev) => {
+  // 已经有一根手指在画：第二根手指完全忽略，否则它会把笔抢到另一只甲上
+  if (live) return;
   const [x, y] = toImage(ev);
   // 放大中，点到这只甲以外（连指腹边缘都算上）= 看回全手
   if (zoomIsOn() && localQ(NAILS[zoom.d], x, y) > 2.4) {
@@ -2328,14 +2398,26 @@ handCanvas.addEventListener("pointerdown", (ev) => {
     ? { x, y, t: Date.now(), moved: 0, nail: nearestNail(x, y, 2.0) }
     : null;
   beginStroke(ev);
+  livePointer = live ? ev.pointerId : null;
 });
 handCanvas.addEventListener("pointermove", (ev) => {
   if (!live) return;
+  if (livePointer !== null && ev.pointerId !== livePointer) return;
   ev.preventDefault();
   moveStroke(ev);
 });
-handCanvas.addEventListener("pointerup", endStroke);
-handCanvas.addEventListener("pointercancel", endStroke);
+handCanvas.addEventListener("pointerup", (ev) => {
+  if (!live) return;
+  if (livePointer !== null && ev.pointerId !== livePointer) return;
+  livePointer = null;
+  endStroke();
+});
+handCanvas.addEventListener("pointercancel", (ev) => {
+  if (!live) return;
+  if (livePointer !== null && ev.pointerId !== livePointer) return;
+  livePointer = null;
+  endStroke();
+});
 handCanvas.addEventListener("pointerleave", (ev) => {
   if (ev.buttons === 0) endStroke();
 });
@@ -2800,13 +2882,25 @@ function normalizeDesign(design) {
     for (let i = 4; i >= 0 && !changed; i--) {
       const cnt = design.filter((x) => key(x) === key(design[i])).length;
       if (cnt > 1) continue;
-      const nb = [i - 1, i + 1].map((j) => ((j % 5) + 5) % 5).find((j) => j !== i);
-      if (design[i].color !== design[nb].color) design[i].color = design[nb].color;
-      else if (design[i].finish !== design[nb].finish) design[i].finish = design[nb].finish;
-      else design[i].decor = "none";
-      changed = true;
+      // 两个邻居都试一遍：跟某个邻居三项全同就换另一个，别原地空转
+      // （原来只试第一个邻居、且不管改没改都置 changed=true，第 121–200 单因此 100% 失效）
+      const nbs = [i - 1, i + 1].map((j) => ((j % 5) + 5) % 5).filter((j) => j !== i);
+      for (let k = 0; k < nbs.length && !changed; k++) {
+        const nb = nbs[k];
+        if (design[i].color !== design[nb].color) { design[i].color = design[nb].color; changed = true; }
+        else if (design[i].finish !== design[nb].finish) { design[i].finish = design[nb].finish; changed = true; }
+        else if (design[i].decor !== "none") { design[i].decor = "none"; changed = true; }
+      }
     }
     if (!changed) break;
+  }
+  // 兜底：五只甲互不相同、没有「改一点」的余地时，把最后一只整只并进邻居，保证 ≤4 组
+  const seen = {};
+  design.forEach((d) => (seen[key(d)] = 1));
+  if (Object.keys(seen).length > 4) {
+    design[4].color = design[3].color;
+    design[4].finish = design[3].finish;
+    design[4].decor = design[3].decor;
   }
   return design;
 }
