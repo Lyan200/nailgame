@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#fbf7f3">
 <title>指尖小铺 · 美甲屋</title>
+<!-- 版本闸：微信/浏览器把旧的 index.html 存在缓存里时会一直看到老界面，
+     带上 nvg=<版本> 重新取一次，新版本天然绕开缓存 -->
+<script>
+(function(){
+  var V='20261210a';
+  try{
+    if(location.search.indexOf('nvg='+V)<0){
+      location.replace(location.pathname+'?nvg='+V+(location.hash||''));
+    }
+  }catch(e){}
+})();
+</script>
 <link rel="stylesheet" href="style.css?v=dd53310f">
 </head>
 <body>
