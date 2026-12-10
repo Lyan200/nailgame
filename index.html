@@ -9,7 +9,7 @@
      带上 nvg=<版本> 重新取一次，新版本天然绕开缓存 -->
 <script>
 (function(){
-  var V='20261210a';
+  var V='20261210b';
   try{
     if(location.search.indexOf('nvg='+V)<0){
       location.replace(location.pathname+'?nvg='+V+(location.hash||''));
@@ -17,7 +17,7 @@
   }catch(e){}
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=dd53310f">
+<link rel="stylesheet" href="style.css?v=ee72ea80">
 </head>
 <body>
 
@@ -58,17 +58,7 @@
       <span class="shop-gap" id="shop-gap">还差 50 单</span>
     </div>
 
-    <div class="hand-wrap">
-      <div id="zoombar" class="zoombar hidden">
-        <button id="zoom-out" class="zbtn">‹ 看全手</button>
-        <span id="zoom-label" class="zlabel"></span>
-      </div>
-      <canvas id="hand"></canvas>
-      <canvas id="brushcv" class="brushcv"></canvas>
-    </div>
-
-    <!-- 订单卡放在手下面：手机底部的系统放大条会压住最底一条，
-         放文字和对照图损失最小（工具键挪到顶上去了） -->
+    <!-- 客人要求整块吸在顶栏下面：涂色、点甲放大、打开色板都不会把它顶走或盖住 -->
     <div id="order-card" class="card order">
       <div class="cust">
         <canvas id="avatar" class="avatar"></canvas>
@@ -84,6 +74,15 @@
         <span class="ref-label">她想要的样子</span>
         <canvas id="ref"></canvas>
       </div>
+    </div>
+
+    <div class="hand-wrap">
+      <div id="zoombar" class="zoombar hidden">
+        <button id="zoom-out" class="zbtn">‹ 看全手</button>
+        <span id="zoom-label" class="zlabel"></span>
+      </div>
+      <canvas id="hand"></canvas>
+      <canvas id="brushcv" class="brushcv"></canvas>
     </div>
 
     <div class="free-banner hidden" id="free-banner">自由设计 · 想怎么涂就怎么涂</div>
@@ -189,7 +188,7 @@
   </div>
 </div>
 
-<script src="app.js?v=37296a8f"></script>
+<script src="app.js?v=4b8cd1a9"></script>
 
 <!-- 花钱的确认卡：买色系 / 买装饰 / 升级店面都走这一张 -->
 <!-- 升级动画覆盖层：Canvas 布景 + DOM 标题卡（§4） -->

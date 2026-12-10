@@ -2007,18 +2007,23 @@ let handW = 340;
 function renderHand() {
   const wrap = $(".hand-wrap");
   handW = Math.min(400, Math.max(260, wrap.clientWidth));
-  // 手夹在「顶上工具条」和「底下订单卡」之间；屏幕最底一条留给系统放大条
+  // 订单卡在手的上面，手直接铺到屏幕下沿；底下留 12px，别让腕口贴着边
   const r = wrap.getBoundingClientRect();
   const top = r.top + (window.scrollY || 0);
-  const card = $("#order-card");
-  const cardH = (card && !card.classList.contains("hidden")) ? card.offsetHeight + 8 : 0;
-  const availH = window.innerHeight - top - cardH - 56;
+  const availH = window.innerHeight - top - 12;
   const wantH = handW * IMG_H / IMG_W;
   if (availH > 180 && availH < wantH - 8) {
     handW = Math.max(260, Math.floor(availH * IMG_W / IMG_H));
   }
   handW = Math.max(160, handW);
   drawPaintedHand($("#hand"), handW);
+  // 机型不同、底栏安全区不同，量出来还溢出就再收一档，保证一屏不滚
+  const over = document.documentElement.scrollHeight - window.innerHeight;
+  if (over > 0) {
+    const cvH = handW * IMG_H / IMG_W;
+    const nw = Math.max(160, Math.floor((cvH - over - 4) * IMG_W / IMG_H));
+    if (nw < handW) { handW = nw; drawPaintedHand($("#hand"), handW); }
+  }
   brushLayerSize();
   const ctx = $("#hand").getContext("2d");
   if (ctx) {

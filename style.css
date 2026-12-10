@@ -249,11 +249,12 @@ body.sheet-open .hand-wrap{will-change:transform}
 #decor-off{margin-top:12px;width:100%;padding:10px;font-size:13px}
 
 /* ---------- 单屏幕版式 ---------- */
-/* 工具条在顶上（手机底部的系统放大条会压住最底一条），订单卡挪到手下面 */
-#play{padding-top:calc(64px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+/* 工具条在顶上（手机底部的系统放大条会压住最底一条）；
+   订单卡跟着顶栏一起固定在上半屏，手在下面，涂色时需求一直在 */
+#play{padding-top:calc(64px + env(safe-area-inset-top));padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .dock-btn.cta{background:var(--ink);border-color:var(--ink);color:#fff;flex:1.15;font-weight:600}
 .dock-btn.cta:active{background:#3a3129}
-.order{padding:10px 12px 12px;margin:6px 0 0}
+.order{padding:10px 12px 12px;margin:4px 0 6px}
 .avatar{width:30px;height:30px}
 .cust-txt b{font-size:14px}
 .order-text{margin:6px 0 8px;font-size:13px;line-height:1.55}
