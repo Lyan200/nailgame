@@ -53,9 +53,14 @@ h1{
 
 /* ---------- 游戏顶栏 ---------- */
 .bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.icon-btn{background:none;border:0;color:var(--muted);font-size:14px;font-family:inherit;cursor:pointer;padding:4px 0}
+/* 收工键：视觉还是小小的文字链，热区撑到 44×44（QA D05） */
+.icon-btn{
+  background:none;border:0;color:var(--muted);font-size:14px;font-family:inherit;cursor:pointer;
+  padding:0 4px;min-height:44px;min-width:44px;display:inline-flex;align-items:center;
+}
 .progress{font-size:12px;color:var(--muted);letter-spacing:.08em}
-.money{font-size:14px;font-weight:600;color:var(--rose)}
+/* 金额用 --rose-ink：--rose 在纸色上只有 4.49:1，差一点点到 AA（QA D11） */
+.money{font-size:14px;font-weight:600;color:var(--rose-ink)}
 
 /* ---------- 订单卡 ---------- */
 .order{padding:14px 15px 15px;margin-bottom:12px}
@@ -117,25 +122,29 @@ body.sheet-open .hand-wrap{will-change:transform}
 .tool-cur{font-size:11px;color:#6b5f55}
 .tool-label{flex:none;width:32px;font-size:11.5px;color:#6b5f55;padding-top:9px;letter-spacing:.1em}
 .tool-row.col .tool-label{padding-top:2px;width:auto}
-.swatches{display:grid;grid-template-columns:repeat(auto-fill,34px);gap:8px;padding-top:8px}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,34px);gap:10px;padding-top:8px}
 .fam-row{display:flex;gap:6px;overflow-x:auto;padding-top:7px;scrollbar-width:none}
 .fam-row::-webkit-scrollbar{display:none}
-.fam-row .chip{flex:none;padding:5px 10px;font-size:12px}
+.fam-row .chip{flex:none;padding:5px 10px;font-size:12px;min-height:44px;display:inline-flex;align-items:center}
 .shape-row{display:flex;gap:6px;overflow-x:auto;padding-top:7px;scrollbar-width:none}
 .shape-row::-webkit-scrollbar{display:none}
 .dsh{
   flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;
   background:#fff;border:1px solid var(--line);border-radius:11px;padding:4px 5px 4px;
-  cursor:pointer;font-family:inherit;
+  cursor:pointer;font-family:inherit;position:relative;
 }
+/* 形状块 39×41：热区往外扩到 44×44（QA D05） */
+.dsh::before{content:"";position:absolute;inset:-3px}
 .dsh span{font-size:9.5px;color:#6d6157;line-height:1.2}
 .dsh.on{background:var(--rose-soft);border-color:#e6c2c9;box-shadow:0 0 0 1px #e6c2c9}
 .dsh canvas{display:block}
-.variant-row{display:flex;flex-wrap:wrap;gap:7px;padding-top:8px}
+.variant-row{display:flex;flex-wrap:wrap;gap:9px;padding-top:8px}
 .sw{
   width:34px;height:34px;border-radius:50%;border:2px solid #fff;cursor:pointer;padding:0;
   box-shadow:0 0 0 1px var(--line);position:relative;
 }
+/* 34px 的色点看着正好，但手指点不准：热区往外扩到 44×44（QA D05） */
+.sw::before{content:"";position:absolute;inset:-5px;border-radius:50%}
 .sw.on{box-shadow:0 0 0 2px var(--ink)}
 /* 色阶名（雪/雾/柔/中…）：色点里唯一的文字，靠它分得清相邻两阶 */
 .sw-tag{
@@ -160,6 +169,7 @@ body.sheet-open .hand-wrap{will-change:transform}
 .chip{
   border:1px solid var(--line);background:#fff;color:#5d534a;border-radius:11px;
   padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer;
+  min-height:44px;display:inline-flex;align-items:center;
 }
 .chip.on{background:var(--rose-soft);border-color:#e6c2c9;color:var(--rose-ink)}
 .chip.locked{opacity:.35}
@@ -222,15 +232,48 @@ body.sheet-open .hand-wrap{will-change:transform}
 
 .sheet-mask{position:fixed;inset:0;background:rgba(28,24,21,.18);z-index:70;animation:fade .18s ease}
 
-/* 第一次接单时提示「提示」键在哪 */
+/* 第一次接单时提示「提示」键在哪（工具条在顶上，气泡挂在它下面，QA D10） */
 .coach{
-  position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));
-  transform:translate(-50%,8px);z-index:65;max-width:min(92vw,470px);
+  position:fixed;left:50%;top:calc(72px + env(safe-area-inset-top));
+  transform:translate(-50%,-8px);z-index:68;max-width:min(92vw,470px);
   background:var(--rose);color:#fff;font-size:12.5px;line-height:1.5;text-align:center;
   padding:9px 14px;border-radius:12px;box-shadow:0 8px 22px rgba(140,60,80,.28);
   opacity:0;transition:opacity .28s ease,transform .28s ease;pointer-events:none;
 }
 .coach.on{opacity:1;transform:translate(-50%,0)}
+.coach::after{
+  content:"";position:absolute;left:50%;top:-5px;width:10px;height:10px;margin-left:-5px;
+  background:var(--rose);transform:rotate(45deg);border-radius:2px;
+}
+
+/* 长订单在窄屏/矮屏上折起来：留一行摘要，手就能露出来（QA D08） */
+.order-toggle{
+  margin:6px 0 0;border:0;background:none;color:var(--rose-ink);font:600 12px/1.6 -apple-system,"PingFang SC",sans-serif;
+  padding:4px 0;cursor:pointer;text-align:left;letter-spacing:.02em;
+}
+body.order-folded .order-text,
+body.order-folded .ref-wrap{display:none}
+body.order-folded .order{padding-bottom:6px}
+
+/* 横屏：手机横过来时画布只剩一条缝，干脆挡住并请玩家转回去（QA D02） */
+.rotate-tip{display:none}
+@media (orientation:landscape) and (max-height:520px){
+  .page,.dock{display:none}
+  .rotate-tip{
+    display:flex;position:fixed;inset:0;z-index:120;align-items:center;justify-content:center;
+    background:var(--paper);text-align:center;padding:24px;
+  }
+  .rt-ico{font-size:34px;color:var(--rose);line-height:1;transform:rotate(90deg)}
+  .rt-t{margin-top:12px;font-size:17px;font-weight:600;color:var(--ink)}
+  .rt-s{margin-top:6px;font-size:12.5px;color:var(--muted);line-height:1.6;max-width:340px}
+}
+
+/* 保存照片：微信里 a[download] 会被拦，改成把图贴出来让玩家长按（QA D09） */
+.shot-mask{position:fixed;inset:0;z-index:96;background:rgba(28,24,21,.55);display:flex;align-items:center;justify-content:center;padding:22px}
+.shot-card{background:var(--card);border-radius:18px;padding:14px;max-width:340px;width:100%;text-align:center}
+.shot-card img{display:block;width:100%;height:auto;border-radius:12px;background:#f6efe8;-webkit-touch-callout:default;touch-callout:default}
+.shot-tip{font-size:12.5px;color:var(--muted);line-height:1.6;margin:10px 2px 12px}
+.shot-ok{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:none;font:600 14px -apple-system,"PingFang SC",sans-serif;color:var(--rose-ink);cursor:pointer}
 .sheet{
   position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:71;
   width:min(520px,100%);max-height:46dvh;background:var(--card);
@@ -241,9 +284,9 @@ body.sheet-open .hand-wrap{will-change:transform}
 @keyframes sheetIn{from{transform:translate(-50%,36px);opacity:.5}to{transform:translate(-50%,0);opacity:1}}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 8px}
 .sheet-tabs{display:flex;gap:5px;flex:none}
-.stab{border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 12px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.stab{border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 12px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
 .stab.on{background:var(--ink);color:#fff}
-.sheet-done{border:0;background:none;color:var(--rose);font-size:14px;font-family:inherit;padding:6px 2px;cursor:pointer;white-space:nowrap;flex:none}
+.sheet-done{border:0;background:none;color:var(--rose-ink);font-size:14px;font-family:inherit;padding:6px 2px;cursor:pointer;white-space:nowrap;flex:none;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
 .sheet-body{padding:2px 16px 18px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .panel{padding-top:6px}
 #decor-off{margin-top:12px;width:100%;padding:10px;font-size:13px}
@@ -261,7 +304,16 @@ body.sheet-open .hand-wrap{will-change:transform}
 .ref-label{font-size:10px}
 .hand-wrap{margin:0 0 4px}
 
-@media (max-width:340px){#undo,#clear{font-size:0;padding:11px 0}#undo::after{content:"撤";font-size:11px}#clear::after{content:"重";font-size:11px}}
+/* 320 这类窄屏：一行塞 8 颗键必然窄于 44，改成两行；
+   撤销/重来也保留两个字（QA D05 / D07） */
+@media (max-width:359px){
+  .dock{flex-wrap:wrap;gap:5px}
+  .dock-btn{flex:1 1 21%;min-width:0}
+  #undo,#clear{flex:1 1 18%;font-size:11px;letter-spacing:-.02em;padding:11px 0}
+  .dock-btn.cta{flex:1 1 60%}
+  #play{padding-top:calc(118px + env(safe-area-inset-top))}
+  .coach{top:calc(124px + env(safe-area-inset-top))}
+}
 @media (max-width:380px){.dock{gap:4px;padding-left:8px;padding-right:8px}}
 @media (min-width:360px){.dock-btn{min-width:44px}}
 
@@ -280,6 +332,23 @@ body.sheet-open .hand-wrap{will-change:transform}
     position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:6;
     box-shadow:0 6px 18px rgba(28,24,21,.16);
   }
+}
+
+/* 320×568 这类矮屏：结算页整体收紧，两颗键都在首屏（QA D06） */
+@media (max-height:620px){
+  #result{padding-top:4px;padding-bottom:4px}
+  .res-head{padding:2px 0 6px}
+  .res-head .kicker{font-size:9.5px}
+  .stars{font-size:22px;height:26px;margin:3px 0 2px;letter-spacing:.12em}
+  .res-money{font-size:13.5px}
+  .res-card{padding:10px}
+  .res-cols{gap:8px}
+  .res-cols>div{gap:4px}
+  .res-cols canvas{max-height:132px}
+  .res-note{margin:8px 2px 0;font-size:12px;line-height:1.55}
+  .res-detail{font-size:11px;margin-top:4px;line-height:1.5}
+  #result .primary{margin-top:8px;padding:11px;font-size:15px}
+  #result .ghost{margin-top:5px;padding:9px;font-size:13px}
 }
 
 /* ---------- v1 收尾：客人台词 / 提示分层 / 首单引导 ---------- */

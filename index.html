@@ -9,7 +9,7 @@
      带上 nvg=<版本> 重新取一次，新版本天然绕开缓存 -->
 <script>
 (function(){
-  var V='20261210b';
+  var V='20261226a';
   try{
     if(location.search.indexOf('nvg='+V)<0){
       location.replace(location.pathname+'?nvg='+V+(location.hash||''));
@@ -17,7 +17,7 @@
   }catch(e){}
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=ee72ea80">
+<link rel="stylesheet" href="style.css?v=20261226a">
 </head>
 <body>
 
@@ -74,6 +74,7 @@
         <span class="ref-label">她想要的样子</span>
         <canvas id="ref"></canvas>
       </div>
+      <button id="order-toggle" class="order-toggle hidden">收起要求 · 先看手</button>
     </div>
 
     <div class="hand-wrap">
@@ -176,6 +177,16 @@
   </div>
 </div>
 
+<div id="coach-tip" class="coach" aria-live="polite"></div>
+
+<div class="rotate-tip">
+  <div>
+    <div class="rt-ico">↻</div>
+    <div class="rt-t">请把手机竖过来</div>
+    <div class="rt-s">订单卡和手部画布在竖屏下才完整，转回来自动继续</div>
+  </div>
+</div>
+
 <div id="buy-mask" class="buy-mask hidden">
   <div class="buy-card">
     <div class="buy-title" id="buy-title"></div>
@@ -188,7 +199,7 @@
   </div>
 </div>
 
-<script src="app.js?v=4b8cd1a9"></script>
+<script src="app.js?v=20261226a"></script>
 
 <!-- 花钱的确认卡：买色系 / 买装饰 / 升级店面都走这一张 -->
 <!-- 升级动画覆盖层：Canvas 布景 + DOM 标题卡（§4） -->

@@ -1664,6 +1664,8 @@ function show(id) {
   brushKill();
   const dock = $("#dock");
   if (dock) dock.classList.toggle("hidden", id !== "play");
+  if (id === "result") hideToast();
+  if (id !== "play") document.body.classList.remove("order-folded");
   zoomReset();          // 换一单 / 回小店：退回到看全手
   closeSheet();
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
@@ -1675,6 +1677,7 @@ let sheetTab = "color";
 const sheetEl = $("#sheet"), sheetMask = $("#sheet-mask");
 
 function setSheetTab(tab) {
+  hideCoach();
   sheetTab = tab;
   $$(".stab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   ["color", "brush", "decor", "hint"].forEach((t) => {
@@ -3304,6 +3307,12 @@ function tryUpgradeShop() {
 }
 
 let toastTimer = 0;
+/* 进结算先收掉所有 toast，别压在结算文案上（QA D13） */
+function hideToast() {
+  clearTimeout(toastTimer);
+  const el = $("#toast");
+  if (el) el.classList.remove("on");
+}
 function toast(msg) {
   let el = $("#toast");
   if (!el) {
@@ -3411,6 +3420,12 @@ function startOrder() {
   refreshHints();
   syncHintChip();
   ensurePulse();
+  armBackGuard();
+  maybeCoach();
+  // 窄屏上订单卡一高，手就被挤出首屏：先自动折起来（还能一键展开）
+  if (orderNarrow() && $("#order-card").offsetHeight > 215) document.body.classList.add("order-folded");
+  syncOrderFold();
+  if (document.body.classList.contains("order-folded")) setTimeout(() => { if (state.screen === "play") ensureHandVisible(); }, 30);
 }
 
 function startFree() {
@@ -3652,8 +3667,14 @@ function deliver() {
     const t = state.order.design[i];
     const why = [];
     if (!g.colorOk) {
+      const want = (COLOR_MAP[t.color] || {}).name || "";
       const painted = g.dom && COLOR_MAP[g.dom] ? COLOR_MAP[g.dom].name : "";
-      why.push(painted ? `颜色涂成${painted}，她要${(COLOR_MAP[t.color] || {}).name}` : "颜色没涂");
+      if (g.dom === t.color) {
+        // 颜色本来就对，只是没涂满：再说一遍同色等于没给反馈（QA D01）
+        why.push(`颜色对了，但这只没涂满（涂到约 ${Math.round((g.base / Math.max(1, g.total)) * 100)}%）`);
+      } else {
+        why.push(painted ? `颜色涂成${painted}，她要${want}` : "颜色没涂");
+      }
     }
     if (!g.finishOk && (g.colorOk || t.finish !== "solid")) why.push(`${FINISH_HINT[t.finish]}没做到`);
     if (!g.decorOk) why.push(t.decor === "none" ? "多加了装饰" : `装饰不够（要${DECOR_NEED[t.decor]}颗${DECOR_FAMILY_NAMES[t.decor]}）`);
@@ -4628,14 +4649,34 @@ function playUpgrade(tier, onDone) {
 
 function savePhoto() {
   const c = $("#hand");
+  if (!c) { toast("手上还没有画好，先涂两只甲再保存"); return; }
   c.toBlob((blob) => {
-    if (!blob) return;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "我的美甲.png";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    if (!blob) { toast("图没生成出来 · 再点一次试试"); return; }
+    // 微信/部分内置浏览器会静默拦掉 a[download]：那里改成把图贴出来让玩家长按
+    const ua = navigator.userAgent || "";
+    const inWx = /MicroMessenger/i.test(ua);
+    if (inWx) {
+      const url = URL.createObjectURL(blob);
+      const mask = document.createElement("div");
+      mask.className = "shot-mask";
+      mask.innerHTML = '<div class="shot-card"><img alt="我的美甲" src="' + url + '">' +
+        '<p class="shot-tip">长按上面的图片就能存进相册</p>' +
+        '<button class="shot-ok">好了</button></div>';
+      mask.querySelector(".shot-ok").onclick = () => { URL.revokeObjectURL(url); mask.remove(); };
+      document.body.appendChild(mask);
+      return;
+    }
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "我的美甲.png";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      toast("照片已保存 · 去浏览器的下载里找");
+    } catch (e) {
+      toast("这个浏览器不让直接存 · 长按画面截图吧");
+    }
   }, "image/png");
 }
 
@@ -4659,9 +4700,80 @@ $("#next").onclick = () => withPendingUpgrade(() => startOrder());
 $("#home-btn").onclick = () => withPendingUpgrade(() => { refreshHome(); show("home"); });
 $("#quit").onclick = () => withPendingUpgrade(() => { refreshHome(); show("home"); });
 
-/* 切后台再写一次盘（防御性，正常流程已经写过） */
+/* ---------- QA D03：涂到一半按返回/右滑会直接离页，画全丢 ----------
+   进对局时压一条历史记录，返回键先落在这条上：涂过东西就问一句，确认了才回小店 */
+let backArmed = false;
+function armBackGuard() {
+  if (backArmed) return;
+  try { history.pushState({ nail: "play" }, ""); backArmed = true; } catch (e) { backArmed = false; }
+}
+window.addEventListener("popstate", () => {
+  backArmed = false;
+  if (state.screen !== "play") return;            // 首页/结算：让浏览器照常走
+  hideCoach();
+  if (!ops.length) { refreshHome(); show("home"); return; }
+  const ok = window.confirm("这一单还没交，离开会丢掉这次的涂画。\n要回小店吗？");
+  if (!ok) { armBackGuard(); return; }
+  refreshHome(); show("home");
+});
+
+/* ---------- QA D10：首单第一次进来，把「提示」键指出来 ---------- */
+let coachTimer = 0;
+function showCoach(msg, ms) {
+  const el = $("#coach-tip");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(coachTimer);
+  coachTimer = setTimeout(() => el.classList.remove("on"), ms || 5200);
+}
+function hideCoach() {
+  clearTimeout(coachTimer);
+  const el = $("#coach-tip");
+  if (el) el.classList.remove("on");
+}
+function coachShown() {
+  try { return localStorage.getItem("nail_coach_hint") === "1"; } catch (e) { return true; }
+}
+function markCoachShown() {
+  try { localStorage.setItem("nail_coach_hint", "1"); } catch (e) {}
+}
+function maybeCoach() {
+  if (coachShown() || state.free || state.level !== 0) return;
+  markCoachShown();
+  setTimeout(() => { if (state.screen === "play") showCoach("每只甲要点什么，点上面的「提示」就能一只只看"); }, 700);
+}
+
+/* ---------- QA D08：窄屏长订单卡把「手」挤出首屏，折成一行摘要 ---------- */
+function orderNarrow() {
+  return window.innerWidth <= 380 || window.innerHeight <= 640;
+}
+function syncOrderFold() {
+  const btn = $("#order-toggle");
+  if (!btn) return;
+  const showBtn = orderNarrow() && state.screen === "play" && !state.free && !!state.order;
+  btn.classList.toggle("hidden", !showBtn);
+  if (!showBtn) { document.body.classList.remove("order-folded"); return; }
+  const folded = document.body.classList.contains("order-folded");
+  btn.textContent = folded ? "展开客人的要求" : "收起要求 · 先看手";
+}
+const orderToggleEl = $("#order-toggle");
+if (orderToggleEl) orderToggleEl.onclick = () => {
+  document.body.classList.toggle("order-folded");
+  syncOrderFold();
+  scheduleRender();
+  setTimeout(() => { if (state.screen === "play") ensureHandVisible(); }, 30);
+};
+
+/* 切后台再写一次盘（防御性，正常流程已经写过）
+   QA D12：页面开着时玩家清了站点数据，这里不能再把内存态写回去，
+   只要本地那份存档已经不在了，就当「已清空」停止落盘 */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") writeSave();
+  if (document.visibilityState !== "hidden") return;
+  let onDisk = null;
+  try { onDisk = localStorage.getItem(SAVE_KEY); } catch (e) { return; }
+  if (onDisk === null) return;
+  writeSave();
 });
 
 function boot() {
@@ -4687,10 +4799,16 @@ function boot() {
 window.addEventListener("load", () => {
   if (state.screen === "home") drawHand($("#home-hand"), coverDesign(), { width: homeWidth() });
   else if (state.screen === "play") renderHand();
+  /* QA D04：断网刷新原来是浏览器白屏。注册 SW 把外壳缓存住，断网时还进得来 */
+  try {
+    const https = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    if ("serviceWorker" in navigator && https) navigator.serviceWorker.register("sw.js").catch(() => {});
+  } catch (e) {}
 });
 
 window.addEventListener("resize", () => {
   redrawAll();
+  syncOrderFold();
 });
 
 /* ================= 封面 ================= */
@@ -4716,7 +4834,7 @@ function refreshHome() {
     } else {
       const left = SHOP_THRESHOLDS[tier - 1] - orders;
       const head = tier === 1
-        ? (orders > 0 ? "已接 " + fmtMoney(orders) + " 单" : "今天还没开门")
+        ? (orders > 0 ? "已接 " + fmtMoney(orders) + " 单" : "小店刚开业")
         : SHOP_SHORT[tier - 1] + " · 已接 " + fmtMoney(orders) + " 单";
       const tail = left > 0 ? "还差 " + left + " 单才够格升级" : "够格升级了";
       best.textContent = head + " · " + tail;
