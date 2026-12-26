@@ -133,18 +133,25 @@ body.sheet-open .hand-wrap{will-change:transform}
   background:#fff;border:1px solid var(--line);border-radius:11px;padding:4px 5px 4px;
   cursor:pointer;font-family:inherit;position:relative;
 }
-/* 形状块 39×41：热区往外扩到 44×44（QA D05） */
-.dsh::before{content:"";position:absolute;inset:-3px}
+/* 形状块 39×41（内边距盒 37×39）：热区往外扩到 45×47，方形热区四角可点（QA D05） */
+.dsh::before{content:"";position:absolute;inset:-4px}
 .dsh span{font-size:9.5px;color:#6d6157;line-height:1.2}
 .dsh.on{background:var(--rose-soft);border-color:#e6c2c9;box-shadow:0 0 0 1px #e6c2c9}
 .dsh canvas{display:block}
-.variant-row{display:flex;flex-wrap:wrap;gap:9px;padding-top:8px}
+/* 装饰小色块 26px：点距放到 44，热区往外 9px 正好铺满一格，
+   相邻两颗的热区只相接不重叠 —— 点在圆面上永远命中它自己（QA 复测 D05） */
+.variant-row{display:flex;flex-wrap:wrap;gap:18px;padding-top:8px}
 .sw{
   width:34px;height:34px;border-radius:50%;border:2px solid #fff;cursor:pointer;padding:0;
   box-shadow:0 0 0 1px var(--line);position:relative;
 }
-/* 34px 的色点看着正好，但手指点不准：热区往外扩到 44×44（QA D05） */
-.sw::before{content:"";position:absolute;inset:-5px;border-radius:50%}
+/* 34px 的色点看着正好，但手指点不准：热区往外扩到 44×44（QA D05）
+   注意：绝对定位的 ::before 以「内边距盒」为准，34px 扣掉 2px 边框是 30，
+   所以外扩 7px 才是 44；热区做成方形（无圆角），四角也能点到 */
+.sw::before{content:"";position:absolute;inset:-7px}
+/* 装饰小色块 26px（内边距盒 22）：外扩 11px 到 44×44；
+   点距已放到 44，相邻热区只相接不重叠，点在圆面上永远命中它自己（QA 复测 D05） */
+.sw.sm::before{inset:-11px}
 .sw.on{box-shadow:0 0 0 2px var(--ink)}
 /* 色阶名（雪/雾/柔/中…）：色点里唯一的文字，靠它分得清相邻两阶 */
 .sw-tag{
@@ -155,7 +162,7 @@ body.sheet-open .hand-wrap{will-change:transform}
 .sw.sm{width:26px;height:26px;border-width:2px}
 .sw.sm .sw-tag{font-size:8px;bottom:1px}
 /* 笔的选项上下排：名字 + 一段「这支笔涂出来多宽」的示意，选了能看出来 */
-#brush-row .chip{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:40px;justify-content:center;padding:5px 9px}
+#brush-row .chip{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;justify-content:center;padding:5px 9px}
 #brush-row .chip::after{content:"";display:block;width:28px;height:3px;border-radius:2px;background:var(--rose-ink);opacity:.5}
 #brush-row .chip[data-id="line"]::after{height:2px}
 #brush-row .chip[data-id="thin"]::after{height:4px}
@@ -250,6 +257,8 @@ body.sheet-open .hand-wrap{will-change:transform}
 .order-toggle{
   margin:6px 0 0;border:0;background:none;color:var(--rose-ink);font:600 12px/1.6 -apple-system,"PingFang SC",sans-serif;
   padding:4px 0;cursor:pointer;text-align:left;letter-spacing:.02em;
+  /* 折叠条原来只有 100×27：字不动，盒子撑到 44 高，整条都能点（QA 复测 D05） */
+  min-height:44px;display:flex;align-items:center;
 }
 body.order-folded .order-text,
 body.order-folded .ref-wrap{display:none}
@@ -284,7 +293,12 @@ body.order-folded .order{padding-bottom:6px}
 @keyframes sheetIn{from{transform:translate(-50%,36px);opacity:.5}to{transform:translate(-50%,0);opacity:1}}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 8px}
 .sheet-tabs{display:flex;gap:5px;flex:none}
-.stab{border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 12px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
+.stab{
+  border:0;background:#f3ece5;color:#6d6157;border-radius:999px;padding:7px 12px;
+  font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;
+  /* 「笔」这种单字页签只有 37×44（320 下 32.5）：键面补到 44 宽，热区不再靠外扩重叠（QA 复测 D05） */
+  min-width:44px;justify-content:center;
+}
 .stab.on{background:var(--ink);color:#fff}
 .sheet-done{border:0;background:none;color:var(--rose-ink);font-size:14px;font-family:inherit;padding:6px 2px;cursor:pointer;white-space:nowrap;flex:none;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
 .sheet-body{padding:2px 16px 18px;overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -347,8 +361,8 @@ body.order-folded .order{padding-bottom:6px}
   .res-cols canvas{max-height:132px}
   .res-note{margin:8px 2px 0;font-size:12px;line-height:1.55}
   .res-detail{font-size:11px;margin-top:4px;line-height:1.5}
-  #result .primary{margin-top:8px;padding:11px;font-size:15px}
-  #result .ghost{margin-top:5px;padding:9px;font-size:13px}
+  #result .primary{margin-top:8px;padding:11px;font-size:15px;min-height:44px}
+  #result .ghost{margin-top:5px;padding:9px;font-size:13px;min-height:44px}
 }
 
 /* ---------- v1 收尾：客人台词 / 提示分层 / 首单引导 ---------- */

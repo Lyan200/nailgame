@@ -1,8 +1,8 @@
 /* 指尖小铺 · 离线外壳（QA D04）
    页面/脚本走网络优先，拿不到网络就用缓存里那份；图片这类不变的文件缓存优先。
    版本号改了以后新 SW 直接接管，老缓存清掉。 */
-const CACHE = 'nailgame-v20261226a';
-const SHELL = ['./', './index.html', './style.css?v=20261226a', './app.js?v=20261226a', './hand.png', './nails_mask.png'];
+const CACHE = 'nailgame-v20261226b';
+const SHELL = ['./', './index.html', './style.css?v=20261226b', './app.js?v=20261226b', './hand.png', './nails_mask.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
