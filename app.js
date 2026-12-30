@@ -3423,9 +3423,36 @@ function startOrder() {
   armBackGuard();
   maybeCoach();
   // 窄屏上订单卡一高，手就被挤出首屏：先自动折起来（还能一键展开）
-  if (orderNarrow() && $("#order-card").offsetHeight > 215) document.body.classList.add("order-folded");
-  syncOrderFold();
-  if (document.body.classList.contains("order-folded")) setTimeout(() => { if (state.screen === "play") ensureHandVisible(); }, 30);
+  // QA 320 P3：卡片高度要等中文换行和「她想要的样子」参考图排完才定型——进屏那一刻
+  // 只有 ~200，稍后长到 264，手就整只掉到首屏下面。下一帧和 200ms 各再量两次，
+  // 超线同样折起，折叠后按新的可用高度重排手，再把手滚进首屏。
+  settleOrderFold();
+  requestAnimationFrame(() => requestAnimationFrame(settleOrderFold));
+  setTimeout(settleOrderFold, 200);
+}
+
+function settleOrderFold() {
+  if (state.screen !== "play" || state.free || !state.order) return;
+  const oc = $("#order-card");
+  if (!oc) return;
+  syncOrderFold();                       // 折叠条本身也占 44 高，先让它就位再量
+  if (orderNarrow() && !document.body.classList.contains("order-folded") && (oc.offsetHeight > 215 || thumbBelowFold())) {
+    document.body.classList.add("order-folded");
+    syncOrderFold();
+    renderHand();
+  }
+  if (document.body.classList.contains("order-folded")) ensureHandVisible();
+}
+
+/* 拇指甲下沿是否已经掉到首屏外（第一只常指，玩家一进来就要能涂） */
+function thumbBelowFold() {
+  const cv = $("#hand");
+  if (!cv) return false;
+  const b = cv.getBoundingClientRect();
+  if (!b.width) return false;
+  const scale = b.width / IMG_W;
+  const n = NAILS[0];
+  return b.top + (n.cy + n.h * 0.55) * scale > window.innerHeight - 6;
 }
 
 function startFree() {
